@@ -1,5 +1,12 @@
 """Test-only fixtures; production report ownership is exercised through RunStore."""
 
+import atexit
+import json
+import shutil
+import tempfile
+from datetime import date, datetime, time, timedelta
+from functools import cache
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -8,7 +15,48 @@ from runtime.core.context import MemoryMode, RunConfig, allocate_context
 from runtime.core.types import Contribution
 from runtime.execution.agent import Invocation
 from runtime.execution.lifecycle import RunRuntime
+from runtime.providers.dataset import resolve_copy
+from runtime.providers.timecut import NEW_YORK, format_instant
 from runtime.store import RunStore
+from runtime.store.artifacts import hash_file
+
+DATASETS = Path(tempfile.mkdtemp(prefix="study-datasets-")).resolve()
+atexit.register(shutil.rmtree, DATASETS, True)
+
+
+def write_dataset(root, dataset_id, pairs, files=(("prices.json", {"records": []}),)):
+    """Write a minimal frozen dataset and return its manifest hash."""
+    folder = Path(root) / dataset_id
+    copies, dates = {}, {}
+    for ticker, day in pairs:
+        key = uuid4().hex[:16]
+        copy = folder / "copies" / key
+        copy.mkdir(parents=True)
+        for name, content in files:
+            (copy / name).write_text(json.dumps(content), encoding="utf-8")
+        copies[f"{ticker}|{day}"] = {
+            "key": key,
+            "files": {name: hash_file(copy / name) for name, _ in files},
+        }
+        midnight = datetime.combine(date.fromisoformat(day), time.min, NEW_YORK)
+        dates[day] = {
+            "date": day,
+            "cutoff": format_instant(midnight - timedelta(days=1)),
+        }
+    tickers = {ticker: uuid4().hex[:16] for ticker, _ in pairs}
+    manifest = {"version": 1, "dataset_id": dataset_id, "tickers": tickers}
+    manifest["copies"] = copies
+    manifest["dates"] = [dates[day] for day in sorted(dates)]
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return hash_file(folder / "manifest.json")
+
+
+@cache
+def study_options(ticker="AAPL", current_date="2025-08-01"):
+    """Return RunConfig dataset options for a one-copy dataset of this pair."""
+    dataset_id = uuid4().hex
+    digest = write_dataset(DATASETS, dataset_id, [(ticker.upper(), current_date)])
+    return {"dataset_id": dataset_id, "dataset_hash": digest, "dataset_root": DATASETS}
 
 
 class State(dict):
@@ -18,8 +66,13 @@ class State(dict):
 
 def new_runtime(root, ticker="AAPL", current_date="2025-08-01"):
     config = RunConfig(
-        ticker, current_date, output_root=root, memory_mode=MemoryMode.OFF
+        ticker,
+        current_date,
+        output_root=root,
+        memory_mode=MemoryMode.OFF,
+        **study_options(ticker, current_date),
     )
+    dataset = resolve_copy(config)
     context = allocate_context(config)
     store = RunStore(context)
     store.initialize(
@@ -30,9 +83,10 @@ def new_runtime(root, ticker="AAPL", current_date="2025-08-01"):
             "lockfile_hash": None,
             "prompt_hashes": {},
         },
+        dataset,
     )
     store.transition("CREATED", "RUNNING")
-    return RunRuntime(config, context, store)
+    return RunRuntime(config, context, store, dataset)
 
 
 def fixture_replace(runtime, values):

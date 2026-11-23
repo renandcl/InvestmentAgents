@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
+from isolation_helpers import study_options
 from test_run_store import publish
 
 from agents.hooks.contracts import MAX_MEMORY_MATCHES, ContractError
@@ -42,7 +43,15 @@ def completed_source(
     sources: tuple[dict[str, str], ...] = (),
     memory_dates: dict[str, str] | None = None,
 ) -> RunRuntime:
-    runtime = create_run(RunConfig(ticker, date, output_root=root, memory_mode=mode))
+    runtime = create_run(
+        RunConfig(
+            ticker,
+            date,
+            output_root=root,
+            memory_mode=mode,
+            **study_options(ticker, date),
+        )
+    )
     runtime.store.transition("CREATED", "RUNNING")
     publish(runtime.store, "investment_manager", "decision")
     path = runtime.context.path("memory", agent_id, "long_term.json")
@@ -102,11 +111,16 @@ class PersistentSeedTests(unittest.TestCase):
         self.root = Path(temporary.name)
 
     def target(self, date: str = "2026-02-01") -> RunRuntime:
-        return create_run(RunConfig("AAPL", date, output_root=self.root))
+        return create_run(
+            RunConfig(
+                "AAPL", date, output_root=self.root, **study_options("AAPL", date)
+            )
+        )
 
     def test_default_and_successful_earlier_scope(self) -> None:
         self.assertEqual(
-            RunConfig("AAPL", "2026-01-01").memory_mode, MemoryMode.PERSISTENT
+            RunConfig("AAPL", "2026-01-01", **study_options()).memory_mode,
+            MemoryMode.PERSISTENT,
         )
         source = completed_source(self.root, "2026-01-01")
         seed = load_seeds(self.target(), "trader")
@@ -274,14 +288,28 @@ class PersistentWorkerTests(unittest.IsolatedAsyncioTestCase):
             patch("runtime.memory.client.subprocess.Popen", side_effect=offline_worker),
         ):
             root = Path(temporary)
-            earlier = create_run(RunConfig("AAPL", "2026-01-01", output_root=root))
+            earlier = create_run(
+                RunConfig(
+                    "AAPL",
+                    "2026-01-01",
+                    output_root=root,
+                    **study_options("AAPL", "2026-01-01"),
+                )
+            )
             await earlier.execute(
                 RememberingAgent, "earlier", "investment_manager_report"
             )
             self.assertEqual(earlier.before, [])
             path = earlier.context.path("memory", "trader", "long_term.json")
             original = path.read_bytes()
-            later = create_run(RunConfig("AAPL", "2026-02-01", output_root=root))
+            later = create_run(
+                RunConfig(
+                    "AAPL",
+                    "2026-02-01",
+                    output_root=root,
+                    **study_options("AAPL", "2026-02-01"),
+                )
+            )
             await later.execute(RememberingAgent, "later", "investment_manager_report")
             self.assertIn(f"sentinel-{earlier.context.run_id}-trader", later.before)
             self.assertEqual(path.read_bytes(), original)

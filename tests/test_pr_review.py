@@ -11,20 +11,19 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from isolation_helpers import new_runtime
+from isolation_helpers import new_runtime, study_options, write_dataset
 from test_run_lifecycle import ReportingAgent
 
 import main
 from agents.hooks.contracts import ContractError
 from agents.hooks.specs import AGENT_SPECS
-from runtime.core.context import REPO_ROOT, RunConfig
+from runtime.core.context import REPO_ROOT, MemoryMode, RunConfig
 from runtime.core.errors import (
     InvalidRunConfig,
-    RunAlreadyExists,
     RunExecutionError,
     RunNotWritable,
+    SafeError,
     StateConflict,
-    StateStoreUnavailable,
 )
 from runtime.execution.lifecycle import create_run
 from runtime.memory.client import RunMemory
@@ -51,35 +50,52 @@ class ReviewUnitTests(unittest.TestCase):
             with self.assertRaises(RunNotWritable):
                 self.runtime.assert_running()
 
-    def test_batch_counts_initialization_failures_and_continues(self):
-        dates = main.pd.DatetimeIndex(["2025-08-01", "2025-08-08"])
-        for error in (
-            OSError("private"),
-            InvalidRunConfig("private"),
-            RunAlreadyExists("private"),
-            StateStoreUnavailable("private"),
-        ):
-            with self.subTest(error=type(error).__name__):
-                calls = []
+    def test_batch_chains_stop_resume_and_refuse_another_dataset(self):
+        datasets = self.root / "datasets"
+        dates = ["2026-01-09", "2026-01-16", "2026-01-23"]
+        pairs = [(ticker, day) for ticker in ("AAPL", "MSFT") for day in dates]
+        digest = write_dataset(datasets, "study", pairs)
+        other = write_dataset(datasets, "other", pairs)
+        calls, failing = [], {("MSFT", dates[1])}
 
-                async def analyze(ticker, date):
-                    calls.append((ticker, date))
-                    if len(calls) == 1:
-                        raise error
-                    return SimpleNamespace(
-                        run_id="fixture", status="SUCCEEDED", report_path="report.md"
-                    )
+        async def analyze(ticker, date, **options):
+            calls.append((ticker, date))
+            runtime = create_run(
+                RunConfig(ticker, date, memory_mode=MemoryMode.OFF, **options)
+            )
+            if (ticker, date) in failing:
+                safe = SafeError("ExecutionFailure", "invocation")
+                raise RunExecutionError(runtime.context, "FAILED", safe)
+            with runtime.store._transaction(write=True) as db:
+                db.execute("UPDATE run SET status='SUCCEEDED'")
+            return SimpleNamespace(run_id=runtime.context.run_id, status="SUCCEEDED")
 
-                with (
-                    patch.object(main, "run_analysis", side_effect=analyze),
-                    patch.object(main.pd, "date_range", return_value=dates),
-                    patch("sys.stdout", new_callable=io.StringIO) as output,
-                ):
-                    status = main.main()
-                self.assertEqual(status, 1)
-                self.assertEqual(len(calls), 14)
-                self.assertIn("13 succeeded, 1 failed", output.getvalue())
-                self.assertNotIn("private", output.getvalue())
+        def batch(dataset_id, dataset_hash):
+            arguments = ["--dataset-id", dataset_id, "--dataset-hash", dataset_hash]
+            arguments += ["--dataset-root", str(datasets)]
+            arguments += ["--output-root", str(self.root / "study-runs")]
+            with (
+                patch.object(main, "run_analysis", side_effect=analyze),
+                patch("sys.stdout", new_callable=io.StringIO) as output,
+            ):
+                return main.main(arguments), output.getvalue()
+
+        status, output = batch("study", digest)
+        self.assertEqual(status, 1)
+        self.assertIn("MSFT incomplete", output)
+        self.assertEqual(
+            calls,
+            [("AAPL", day) for day in dates]
+            + [("MSFT", dates[0])]
+            + [("MSFT", dates[1])] * 3,
+        )
+        calls.clear()
+        failing.clear()
+        self.assertEqual(batch("study", digest)[0], 0)
+        self.assertEqual(calls, [("MSFT", dates[1]), ("MSFT", dates[2])])
+        calls.clear()
+        self.assertEqual(batch("other", other)[0], 1)
+        self.assertEqual(calls, [])
 
     def test_report_follows_workflow_with_final_decision_last(self):
         values = self.runtime.store.read_snapshot().values
@@ -138,7 +154,11 @@ class ReviewUnitTests(unittest.TestCase):
     def test_memory_deadline_is_configurable_and_timeout_aborts_owned_worker(self):
         runtime = create_run(
             RunConfig(
-                "AAPL", "2025-08-01", output_root=self.root, memory_request_timeout=3600
+                "AAPL",
+                "2025-08-01",
+                output_root=self.root,
+                memory_request_timeout=3600,
+                **study_options(),
             )
         )
         runtime.store.transition("CREATED", "RUNNING")
@@ -165,14 +185,24 @@ class ReviewUnitTests(unittest.TestCase):
         )
         for value in (0, -1, float("nan"), float("inf"), 86401, True):
             with self.subTest(timeout=value), self.assertRaises(InvalidRunConfig):
-                RunConfig("AAPL", "2025-08-01", memory_request_timeout=value)
+                RunConfig(
+                    "AAPL",
+                    "2025-08-01",
+                    memory_request_timeout=value,
+                    **study_options(),
+                )
 
 
 class ArtifactFailureTests(unittest.IsolatedAsyncioTestCase):
     async def test_export_never_claims_success_when_commit_fails(self):
         with TemporaryDirectory() as temporary:
             runtime = create_run(
-                RunConfig("AAPL", "2025-08-01", output_root=Path(temporary))
+                RunConfig(
+                    "AAPL",
+                    "2025-08-01",
+                    output_root=Path(temporary),
+                    **study_options(),
+                )
             )
             with patch.object(
                 runtime.store, "commit_success", side_effect=StateConflict("conflict")

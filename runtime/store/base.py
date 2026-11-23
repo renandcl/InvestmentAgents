@@ -13,7 +13,12 @@ from typing import TYPE_CHECKING, Any, cast
 
 from agents.hooks.contracts import ContractError
 from agents.hooks.specs import AGENT_SPECS
-from runtime.core.context import identifier, utc_now
+from runtime.core.context import (
+    MEMORY_EMBEDDING_MODEL,
+    MEMORY_LLM_MODEL,
+    identifier,
+    utc_now,
+)
 from runtime.core.errors import (
     DuplicateOperationConflict,
     RunContextMismatch,
@@ -26,11 +31,13 @@ from runtime.core.types import (
     DebateHandle,
     StateSnapshot,
 )
+from runtime.providers.timecut import format_instant
 
 if TYPE_CHECKING:
     from agents.hooks.contracts import AgentSpec
     from runtime.core.context import RunConfig, RunContext
     from runtime.core.types import ArtifactRecord
+    from runtime.providers.dataset import DatasetBinding
 
 TERMINAL = frozenset({"SUCCEEDED", "FAILED", "CANCELLED"})
 SCHEMA = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
@@ -53,7 +60,12 @@ class StoreBase:
         if not 0 < timeout <= 60:
             raise ContractError("Store timeout must be bounded")
 
-    def initialize(self, config: RunConfig, provenance: Mapping[str, Any]) -> None:
+    def initialize(
+        self,
+        config: RunConfig,
+        provenance: Mapping[str, Any],
+        dataset: DatasetBinding,
+    ) -> None:
         path = self.context.database_path
         # Exclusive placeholder: initialization must never overwrite another database.
         with path.open("xb"):
@@ -70,6 +82,13 @@ class StoreBase:
             "execution_mode": config.execution_mode,
             "memory_request_timeout": config.memory_request_timeout,
             "model_ids": {m.group: m.model_id for m in config.models},
+            "memory_model_ids": {
+                "llm": MEMORY_LLM_MODEL,
+                "embedding": MEMORY_EMBEDDING_MODEL,
+            },
+            "dataset_id": dataset.dataset_id,
+            "dataset_hash": dataset.dataset_hash,
+            "cutoff": format_instant(dataset.cutoff),
         }
         # Provenance is constructed by the runtime, not copied from environment/config.
         if set(provenance) != {
@@ -338,9 +357,13 @@ class StoreBase:
         expected_sequence: int,
     ) -> dict[str, Any]:
         kinds = {item.kind for item in artifacts}
-        if not {"state", "report"} <= kinds or len(kinds) != len(artifacts):
-            raise ContractError("Both final artifacts are required")
-        expected_paths = {"state": "shared_document.json", "report": "report.md"}
+        if not {"state", "report", "misses"} <= kinds or len(kinds) != len(artifacts):
+            raise ContractError("Every final artifact is required")
+        expected_paths = {
+            "state": "shared_document.json",
+            "report": "report.md",
+            "misses": "misses.json",
+        }
         if required_report_key not in {
             key for spec in AGENT_SPECS.values() for key in spec.output_keys
         }:

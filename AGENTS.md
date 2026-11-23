@@ -6,7 +6,7 @@ Multi-agent investment analysis system built on **Strands Agents**. Given a tick
 
 ```bash
 uv sync --all-packages          # install root + all mcp-servers workspace packages
-uv run --env-file .env main.py  # batch run: assets × dates configured in main.py:main()
+uv run --env-file .env main.py --dataset-id ID --dataset-hash SHA256 --output-root data/runs/<architecture>  # one chain per manifest ticker
 uv run python -B -m unittest discover -s tests -v  # offline acceptance
 uv run pre-commit run --all-files  # Ruff/import sorting, Black, secret/file checks
 ```
@@ -14,7 +14,7 @@ uv run pre-commit run --all-files  # Ruff/import sorting, Black, secret/file che
 - Always run commands from the **repo root**. Imports are absolute. Runtime roots resolve from the repository; each run writes under `data/runs/<uuid>/` by default, with no parent CWD/environment switching.
 - No code calls `load_dotenv`. Root `.env` values reach the process only through `uv run --env-file .env` or the shell. MCP servers that need keys get their own `--env-file mcp-servers/<server>/.env` from the agent that spawns them.
 - Tests use unittest, temporary directories, offline models/providers and owned subprocesses. Never call live models/providers to replace acceptance tests.
-- Each agent/memory `__main__` uses `runtime.execution.examples.run_example` to allocate a fresh managed run. Example: `uv run --env-file .env python -m agents.traders.trader.agent --ticker AAPL --date 2025-08-01 --memory-mode OFF`.
+- Each agent/memory `__main__` uses `runtime.execution.examples.run_example` to allocate a fresh managed run. Example: `uv run --env-file .env python -m agents.traders.trader.agent --ticker AAPL --date 2026-01-09 --memory-mode OFF --dataset-id ID --dataset-hash SHA256`.
 
 ## Development rules
 
@@ -85,6 +85,6 @@ Register cleanup before acquisition; close only owned handles in reverse order, 
 
 ### Study dataset (spec 006, in delivery)
 
-[Spec 006](specs/006-time-cut-dataset/spec.md) and its [design](docs/designs/time-cut-dataset.md) are delivered through stacked PRs, and the code changes as each lands. `utils.extract_dataset capture` stores raw vendor responses once, and `build` writes frozen copies under `data/datasets/<dataset-id>/`. Study runs then read only those copies through the reserved `INVESTMENT_DATASET_DIR`, `INVESTMENT_DATASET_HASH`, `INVESTMENT_COPY_KEY`, `INVESTMENT_TICKER` and `INVESTMENT_CUTOFF` variables. From PR 6, `main.py` and the standalone examples require `--dataset-id` and `--dataset-hash`.
+[Spec 006](specs/006-time-cut-dataset/spec.md) and its [design](docs/designs/time-cut-dataset.md) are delivered through stacked PRs, and the code changes as each lands. `utils.extract_dataset capture` stores raw vendor responses once, and `build` writes frozen copies under `data/datasets/<dataset-id>/`. Study runs then read only those copies through the reserved `INVESTMENT_DATASET_DIR`, `INVESTMENT_DATASET_HASH`, `INVESTMENT_COPY_KEY`, `INVESTMENT_TICKER` and `INVESTMENT_CUTOFF` variables. `main.py` and the standalone examples require `--dataset-id` and `--dataset-hash`; `create_run` binds the (ticker, date) copy before allocating storage, records the dataset and cutoff, and commits `misses.json`. `main.py` runs each manifest ticker in `<output-root>/<ticker-key>/`, retries a failing date twice, then stops that chain, and resumes after the last consecutive succeeded date.
 
 Reddit maintenance: `utils.purge_reddit` preserves legacy data. Finished runs are eligible by default; explicitly name a confirmed-stopped run with `--abandoned-run <run_id>` after a hard kill. Cleanup does not authorize resume or change run status.

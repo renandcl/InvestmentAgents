@@ -12,7 +12,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agents.hooks.contracts import MAX_MEMORY_MATCHES, ContractError
-from runtime.core.context import REPO_ROOT, MemoryMode
+from runtime.core.context import (
+    MEMORY_EMBEDDING_MODEL,
+    MEMORY_LLM_MODEL,
+    REPO_ROOT,
+    MemoryMode,
+)
 from runtime.core.errors import RunContextMismatch
 from runtime.memory.snapshots import prepare_seeds
 
@@ -47,7 +52,7 @@ def memory_config(root: Path) -> dict[str, Any]:
         "llm": {
             "provider": "openai",
             "config": {
-                "model": "qwen3:8b",
+                "model": MEMORY_LLM_MODEL,
                 "openai_base_url": "http://localhost:11434/v1",
                 "api_key": "ollama",  # pragma: allowlist secret
             },
@@ -55,7 +60,7 @@ def memory_config(root: Path) -> dict[str, Any]:
         "embedder": {
             "provider": "openai",
             "config": {
-                "model": "qwen3-embedding:0.6b",
+                "model": MEMORY_EMBEDDING_MODEL,
                 "openai_base_url": "http://localhost:11434/v1",
                 "api_key": "ollama",  # pragma: allowlist secret
                 "embedding_dims": 1024,

@@ -117,23 +117,16 @@ Some MCP servers require pre-downloading data before they can be used. You may n
 
 ### Running the Analysis
 
-The main entry point is `main.py`. You can configure the assets, date range, and frequency directly in the `main()` function within `main.py`.
+The main entry point is `main.py`. It runs every ticker and study date of a frozen
+dataset built by `utils.extract_dataset build`, which prints the dataset hash:
 
-1.  Open `main.py` and modify the configuration section:
-    ```python
-    def main():
-        # Configuration
-        assets = ["AAPL"] # Add more assets as needed
-        start_date = "2025-07-01"
-        end_date = "2025-08-01"
-        period_type = "weekly" # Options: "weekly", "biweekly", "monthly"
-        # ...
-    ```
+```bash
+uv run --env-file .env main.py --dataset-id study-1 --dataset-hash <sha256> --output-root data/runs/<architecture>
+```
 
-2.  Run the analysis using `uv`:
-    ```bash
-    uv run --env-file .env main.py
-    ```
+Each ticker runs its dates in order under `<output-root>/<ticker-key>/`. A date that
+fails three times stops that ticker. Running the same command again resumes after the
+last succeeded date. The command exits 1 when any ticker is incomplete.
 
 ### Output
 

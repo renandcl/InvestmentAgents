@@ -22,16 +22,24 @@ from runtime.core.types import RunResult
 from runtime.execution.resources import ResourceRegistry
 from runtime.memory.client import create_memory
 from runtime.memory.snapshots import snapshot_artifacts
+from runtime.providers.dataset import resolve_copy
 from runtime.store import RunStore
 from runtime.store.artifacts import export_final, provenance, refresh_manifest
 
 if TYPE_CHECKING:
     from runtime.core.context import RunConfig, RunContext
     from runtime.core.types import AgentFactory, MemoryService
+    from runtime.providers.dataset import DatasetBinding
 
 
 class RunRuntime:
-    def __init__(self, config: RunConfig, context: RunContext, store: RunStore) -> None:
+    def __init__(
+        self,
+        config: RunConfig,
+        context: RunContext,
+        store: RunStore,
+        dataset: DatasetBinding,
+    ) -> None:
         if store.context != context or (
             config.ticker,
             config.current_date,
@@ -41,6 +49,7 @@ class RunRuntime:
         self.config = config
         self.context = context
         self.store = store
+        self.dataset = dataset
         self.resources = ResourceRegistry(config.cleanup_timeout)
         self._memories: dict[str, MemoryService] = {}
         self._executing = False
@@ -231,7 +240,8 @@ class RunRuntime:
 
 
 def create_run(config: RunConfig) -> RunRuntime:
+    dataset = resolve_copy(config)
     context = allocate_context(config)
     store = RunStore(context, timeout=config.busy_timeout)
-    store.initialize(config, provenance())
-    return RunRuntime(config, context, store)
+    store.initialize(config, provenance(), dataset)
+    return RunRuntime(config, context, store, dataset)

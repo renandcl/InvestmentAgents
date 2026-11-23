@@ -1,20 +1,30 @@
+"""Run one architecture over a frozen study dataset, one ticker chain at a time."""
+
 from __future__ import annotations
 
+import argparse
 import asyncio
-from typing import TYPE_CHECKING, Unpack
-
-import pandas as pd
+import json
+import sqlite3
+from collections.abc import Sequence
+from contextlib import closing
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Unpack
 
 from agents.hooks.contracts import ContractError
 from agents.investment_manager.agent import InvestmentManager
-from runtime.core.context import RunConfig
+from runtime.core.context import REPO_ROOT, RunConfig, contained, identifier
 from runtime.core.errors import RunExecutionError, StateStoreUnavailable
 from runtime.core.logging import configure_logging
 from runtime.execution.lifecycle import create_run
+from runtime.providers.dataset import load_manifest
 
 if TYPE_CHECKING:
     from runtime.core.context import RunConfigOptions
     from runtime.core.types import RunResult
+
+ATTEMPTS = 3
+TICKER_MARKER = "ticker_key.json"
 
 
 async def run_analysis(
@@ -29,62 +39,107 @@ async def run_analysis(
     )
 
 
-def main() -> int | None:
-    configure_logging()
-    # Configuration
-    assets = ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "NVDA"]
-    start_date = "2025-08-01"
-    end_date = "2025-10-01"
-    period_type = "weekly"  # Options: "weekly", "biweekly", "monthly"
+def recorded_runs(folder: Path) -> list[dict[str, Any]]:
+    """Read the date, status and dataset of every run stored in a folder."""
+    runs = []
+    for database in sorted(folder.glob("*/run.sqlite3")):
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            identity, config, status = db.execute(
+                "SELECT identity,config,status FROM run WHERE singleton=1"
+            ).fetchone()
+        runs.append(
+            {
+                "date": json.loads(identity)["current_date"],
+                "status": status,
+                "dataset": (
+                    json.loads(config).get("dataset_id"),
+                    json.loads(config).get("dataset_hash"),
+                ),
+            }
+        )
+    return runs
 
-    print(
-        f"Configuration: Assets={assets}, Start={start_date}, End={end_date}, Period={period_type}"
-    )
 
-    # Generate dates using pandas
-    if period_type == "weekly":
-        freq = "W-FRI"  # Weekly on Fridays
-    elif period_type == "biweekly":
-        freq = "2W-FRI"  # Every 2 weeks on Fridays
-    elif period_type == "monthly":
-        freq = "ME"  # Month End
-    else:
-        print(f"Unknown period type: {period_type}. Defaulting to weekly.")
-        freq = "W-FRI"
-
-    dates = (
-        pd.date_range(start=start_date, end=end_date, freq=freq)
-        .strftime("%Y-%m-%d")
-        .tolist()
-    )
-
-    if not dates:
-        print("No dates generated. Check your date range and frequency.")
-        return
-
-    print(f"Generated dates: {dates}")
-
-    # Run analysis for each asset and date
-    failures = 0
-    for ticker in assets:
-        for date in dates:
+def run_chain(
+    ticker: str,
+    dates: Sequence[str],
+    folder: Path,
+    options: RunConfigOptions,
+) -> bool:
+    """Run dates in order after the succeeded prefix; stop at a failing date."""
+    succeeded = {
+        run["date"] for run in recorded_runs(folder) if run["status"] == "SUCCEEDED"
+    }
+    pending = list(dates)
+    while pending and pending[0] in succeeded:
+        pending.pop(0)
+    for date in pending:
+        for attempt in range(1, ATTEMPTS + 1):
             try:
-                result = asyncio.run(run_analysis(ticker, date))
-                print(
-                    f"Run {result.run_id}: {result.status}; report: {result.report_path}"
+                result = asyncio.run(
+                    run_analysis(ticker, date, output_root=folder, **options)
                 )
+                print(f"Run {result.run_id}: {result.status}; {ticker} {date}")
+                break
             except RunExecutionError as error:
-                failures += 1
-                print(str(error))
+                print(f"{error}; {ticker} {date} attempt {attempt}")
             except (ContractError, StateStoreUnavailable, OSError) as error:
-                failures += 1
                 print(
-                    f"Initialization failed for {ticker} on {date}: {type(error).__name__}"
+                    f"Initialization failed for {ticker} on {date} "
+                    f"attempt {attempt}: {type(error).__name__}"
                 )
-    print(
-        f"Batch complete: {len(assets) * len(dates) - failures} succeeded, {failures} failed."
+        else:
+            print(f"{ticker} incomplete: {date} failed {ATTEMPTS} times")
+            return False
+    return True
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset-id", required=True)
+    parser.add_argument("--dataset-hash", required=True)
+    parser.add_argument(
+        "--dataset-root", type=Path, default=REPO_ROOT / "data" / "datasets"
     )
-    return 1 if failures else 0
+    parser.add_argument("--output-root", type=Path, required=True)
+    args = parser.parse_args(argv)
+    configure_logging()
+    dataset_root = args.dataset_root.absolute()
+    output_root = args.output_root.absolute()
+    try:
+        directory = contained(dataset_root, identifier(args.dataset_id))
+        manifest = load_manifest(directory, args.dataset_hash)
+    except (ContractError, OSError) as error:
+        print(f"Dataset refused: {error}")
+        return 1
+    dataset = (args.dataset_id, args.dataset_hash)
+    folders = (
+        [p for p in output_root.iterdir() if p.is_dir()] if output_root.is_dir() else []
+    )
+    if any(run["dataset"] != dataset for f in folders for run in recorded_runs(f)):
+        print(f"Output root {output_root} holds runs of another dataset")
+        return 1
+    options: RunConfigOptions = {
+        "dataset_id": args.dataset_id,
+        "dataset_hash": args.dataset_hash,
+        "dataset_root": dataset_root,
+    }
+    dates = [item["date"] for item in manifest["dates"]]
+    incomplete = []
+    for ticker, key in manifest["tickers"].items():
+        folder = output_root / key
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / TICKER_MARKER).write_text(
+            json.dumps({"ticker": ticker, "key": key}), encoding="utf-8"
+        )
+        if not run_chain(ticker, dates, folder, options):
+            incomplete.append(ticker)
+    print(
+        f"Batch complete: {len(manifest['tickers']) - len(incomplete)} chains complete"
+    )
+    if incomplete:
+        print(f"Incomplete: {', '.join(incomplete)}")
+    return 1 if incomplete else 0
 
 
 if __name__ == "__main__":

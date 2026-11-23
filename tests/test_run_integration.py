@@ -16,7 +16,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import test_debates
-from isolation_helpers import new_runtime
+from isolation_helpers import new_runtime, study_options
 from strands import tool
 from strands.models.model import Model
 
@@ -140,7 +140,13 @@ def simple_agent(runtime, agent_id="market_analyst", **model_options):
 def independent_worker(root, marker, barrier, queue):
     try:
         runtime = create_run(
-            RunConfig("AAPL", "2025-08-01", output_root=Path(root), memory_mode="OFF")
+            RunConfig(
+                "AAPL",
+                "2025-08-01",
+                output_root=Path(root),
+                memory_mode="OFF",
+                **study_options(),
+            )
         )
         environment, cwd = dict(os.environ), Path.cwd()
 
@@ -360,6 +366,7 @@ class SDKIsolationTests(unittest.IsolatedAsyncioTestCase):
                     "2025-08-01",
                     output_root=fixture_data / "runs",
                     memory_mode="OFF",
+                    **study_options(),
                 )
         self.assertEqual(result.status, "SUCCEEDED")
         state = json.loads(result.state_path.read_text(encoding="utf-8"))
@@ -410,6 +417,7 @@ class SDKIsolationTests(unittest.IsolatedAsyncioTestCase):
                         "2025-08-01",
                         output_root=Path(self.tmp.name),
                         memory_mode="OFF",
+                        **study_options(),
                     )
                 )
                 fixture = test_debates.DebateIntegrationTests()
@@ -494,6 +502,7 @@ class SDKIsolationTests(unittest.IsolatedAsyncioTestCase):
                         "2025-08-01",
                         output_root=Path(self.tmp.name),
                         memory_mode="OFF",
+                        **study_options(),
                     )
                 )
                 observed = {}
@@ -610,6 +619,7 @@ class SDKIsolationTests(unittest.IsolatedAsyncioTestCase):
             output_root=Path(self.tmp.name),
             models=resolve_models(credentials),
             memory_mode="OFF",
+            **study_options(),
         )
         runtime = create_run(config)
         with patch.object(
@@ -753,7 +763,12 @@ class SDKIsolationTests(unittest.IsolatedAsyncioTestCase):
             return simple_agent(runtime)
 
         with (
-            patch.object(sys, "argv", ["example", "--output-root", self.tmp.name]),
+            patch.object(
+                sys,
+                "argv",
+                ["example", "--output-root", self.tmp.name]
+                + [f"--{k.replace('_', '-')}={v}" for k, v in study_options().items()],
+            ),
             patch("sys.stdout", new_callable=io.StringIO),
         ):
             first = await asyncio.to_thread(
@@ -770,14 +785,18 @@ class SDKIsolationTests(unittest.IsolatedAsyncioTestCase):
             SafeError("ExecutionFailure", "invocation"),
         )
 
-        async def fail(*args):
+        async def fail(*args, **options):
             raise error
 
         with (
             patch.object(main, "run_analysis", side_effect=fail),
             patch("sys.stdout", new_callable=io.StringIO),
         ):
-            status = await asyncio.to_thread(main.main)
+            status = await asyncio.to_thread(
+                main.main,
+                [f"--{k.replace('_', '-')}={v}" for k, v in study_options().items()]
+                + ["--output-root", str(Path(self.tmp.name) / "batch")],
+            )
         self.assertEqual(status, 1)
 
 

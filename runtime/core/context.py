@@ -27,6 +27,8 @@ MODEL_GROUPS = (
     "RISK_MANAGERS",
     "INVESTMENT_MANAGER",
 )
+MEMORY_LLM_MODEL = "qwen3:8b"
+MEMORY_EMBEDDING_MODEL = "qwen3-embedding:0.6b"
 
 
 class MemoryMode(StrEnum):
@@ -94,6 +96,9 @@ class RunConfigOptions(TypedDict, total=False):
     cleanup_timeout: float
     memory_request_timeout: float
     models: tuple[ModelSettings, ...]
+    dataset_id: str
+    dataset_hash: str
+    dataset_root: Path
 
 
 def resolve_models(
@@ -124,6 +129,9 @@ class RunConfig:
     models: tuple[ModelSettings, ...] = field(
         default_factory=resolve_models, repr=False
     )
+    dataset_id: str = ""
+    dataset_hash: str = ""
+    dataset_root: Path = REPO_ROOT / "data" / "datasets"
 
     def __post_init__(self) -> None:
         if (
@@ -182,8 +190,17 @@ class RunConfig:
             for m in self.models
         ):
             raise InvalidRunConfig("Model settings cannot be empty")
+        identifier(self.dataset_id)
+        if not isinstance(self.dataset_hash, str) or not re.fullmatch(
+            r"[0-9a-f]{64}", self.dataset_hash
+        ):
+            raise InvalidRunConfig("Dataset hash must be a SHA-256 hex digest")
+        dataset_root = Path(self.dataset_root).expanduser().absolute()
+        if dataset_root.resolve() != dataset_root:
+            raise UnsafeRunPath("Dataset root cannot contain filesystem redirects")
         object.__setattr__(self, "memory_mode", mode)
         object.__setattr__(self, "output_root", root)
+        object.__setattr__(self, "dataset_root", dataset_root)
 
     def model_for(self, group: str) -> ModelSettings:
         return next(model for model in self.models if model.group == group)

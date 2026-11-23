@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 
 import pandas as pd
 import yfinance
-from isolation_helpers import new_runtime
+from isolation_helpers import new_runtime, study_options
 
 from runtime.core.context import REPO_ROOT, RunConfig
 from runtime.core.errors import (
@@ -129,31 +129,40 @@ class CacheTests(unittest.TestCase):
             list(self.cache.context.root.iterdir()), [self.cache.path(key)]
         )
 
-    def test_child_environment_preserves_parent_and_env_file_credentials(self):
+    def test_child_environment_drops_parent_vendor_keys_and_binds_the_copy(self):
         provider = "finnhub-news-data-server"
         root = Path(self.tmp.name) / "repository"
         server = root / "mcp-servers" / provider
         server.mkdir(parents=True)
         env_file = server / ".env"
-        env_file.write_text(
-            "FINNHUB_API_KEY=fixture-token\n",  # pragma: allowlist secret
-            encoding="utf-8",
-        )
-        before = dict(os.environ)
-        with patch("runtime.providers.mcp.REPO_ROOT", root):
+        env_file.write_text("UNRELATED=1\n", encoding="utf-8")
+        parent = {
+            "FINNHUB_API_KEY": "parent-token",  # pragma: allowlist secret
+            "SEC_USER_AGENT": "parent agent",
+            "REDDIT_CLIENT_SECRET": "parent-secret",  # pragma: allowlist secret
+        }
+        with (
+            patch("runtime.providers.mcp.REPO_ROOT", root),
+            patch.dict(os.environ, parent),
+        ):
+            before = dict(os.environ)
             params = server_parameters(self.runtime, provider, env_file=True)
             self.assertIn(str(env_file), params.args)
+            self.assertFalse(set(parent) & set(params.env))
             self.assertEqual(
                 params.env["INVESTMENT_RUN_ID"], self.runtime.context.run_id
             )
             self.assertEqual(
                 params.env["INVESTMENT_CACHE_ROOT"], str(self.cache.context.root)
             )
+            for key, value in self.runtime.dataset.environment().items():
+                self.assertEqual(params.env[key], value)
             self.assertEqual(params.cwd, str(root))
-            env_file.write_text("INVESTMENT_RUN_ID=foreign\n", encoding="utf-8")
-            with self.assertRaises(RunContextMismatch):
-                server_parameters(self.runtime, provider, env_file=True)
-        self.assertEqual(dict(os.environ), before)
+            for line in ("INVESTMENT_RUN_ID=foreign\n", "INVESTMENT_COPY_KEY=x\n"):
+                env_file.write_text(line, encoding="utf-8")
+                with self.assertRaises(RunContextMismatch):
+                    server_parameters(self.runtime, provider, env_file=True)
+            self.assertEqual(dict(os.environ), before)
 
     def test_missing_and_mismatched_child_context_rejected(self):
         with patch.dict(
@@ -381,7 +390,9 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
         with TemporaryDirectory() as tmp:
             other_runtime = new_runtime(Path(tmp))
             failing_runtime = create_run(
-                RunConfig("AAPL", "2025-08-01", output_root=Path(tmp))
+                RunConfig(
+                    "AAPL", "2025-08-01", output_root=Path(tmp), **study_options()
+                )
             )
             other, first, partial = Mock(), Mock(), Mock()
             partial.start.side_effect = RuntimeError("Partial second start")

@@ -1029,7 +1029,7 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 
 *   **Type / Scope**: Python module.
 *   **Proposed Changes**: `DatasetMismatch(ContractError)`. `DatasetBinding` (frozen dataclass: `dataset_id`, `dataset_hash`, `dataset_dir: Path`, `copy_key`, `ticker`, `cutoff: datetime`). `resolve_copy(config: RunConfig) -> DatasetBinding` verifies the manifest hash,
-    refuses a dataset with `purged.json` and fails on an unknown (ticker, date). `DatasetContext` (the same fields, read from the provider environment). `FrozenCopy.open(context) -> FrozenCopy`; `records(source: str) -> list[Record]`;
+    refuses a dataset with `purged.json` and fails on an unknown (ticker, date). `DatasetBinding.environment()` gives the five provider variables and `DatasetBinding.from_environment(environ)` reads them back in the provider. `FrozenCopy.open(binding, cache_root) -> FrozenCopy`, which logs misses to `<cache_root>/misses.jsonl`; `records(source: str) -> list[Record]`;
     `miss(tool: str, arguments: Mapping[str, Any], reason: str) -> str`.
 
 #### 23. `runtime/core/context.py` (Modify)
@@ -1063,16 +1063,16 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 #### 28. `runtime/execution/examples.py` (Modify)
 
 *   **Type / Scope**: Entry point.
-*   **Proposed Changes**: Add `--dataset-id` and `--dataset-hash`.
+*   **Proposed Changes**: Add `--dataset-id`, `--dataset-hash` and `--dataset-root`.
 
 #### 29. `main.py` (Modify)
 
 *   **Type / Scope**: Batch entry point.
-*   **Proposed Changes**: `main(argv: Sequence[str] | None = None) -> int` takes `--dataset-id`, `--dataset-hash` and `--output-root`, verifies the manifest hash, and reads tickers and study dates from the manifest. It refuses an output root holding runs of another dataset ID or hash. Each ticker runs in
-    `<output-root>/<ticker-key>/`, which holds a `ticker_key.json` marker. A date that raises `RunExecutionError` is retried up to two times, then the ticker stops and is reported as incomplete. On restart, the scan reads each run's recorded dataset fields and status and continues after the latest consecutive
+*   **Proposed Changes**: `main(argv: Sequence[str] | None = None) -> int` takes `--dataset-id`, `--dataset-hash`, `--dataset-root` and `--output-root`, verifies the manifest hash, and reads tickers and study dates from the manifest. It refuses an output root holding runs of another dataset ID or hash. Each ticker runs in
+    `<output-root>/<ticker-key>/`, which holds a `ticker_key.json` marker. A date that raises `RunExecutionError` or fails initialization is retried up to two times, then the ticker stops and is reported as incomplete. On restart, the scan reads each run's recorded dataset fields and status and continues after the latest consecutive
     `SUCCEEDED` date. A run left in a non-terminal state counts as failed. The exit code is 0 only when every chain is complete, and 1 otherwise.
 
-#### 30. `tests/isolation_helpers.py`, `tests/test_run_store.py`, `tests/test_run_lifecycle.py`, `tests/test_run_integration.py`, `tests/test_long_term_memory.py`, `tests/test_model_configuration.py`, `tests/test_pr_review.py`, `tests/test_provider_isolation.py` (Modify)
+#### 30. `tests/isolation_helpers.py`, `tests/test_run_store.py`, `tests/test_run_lifecycle.py`, `tests/test_run_integration.py`, `tests/test_long_term_memory.py`, `tests/test_model_configuration.py`, `tests/test_pr_review.py`, `tests/test_provider_isolation.py` (Modify); `tests/test_study_dataset.py` (Create)
 
 *   **Type / Scope**: Unit tests and helpers.
 *   **Proposed Changes**: One shared fixture writes a minimal frozen dataset and builds a `DatasetBinding`, and every `RunConfig` uses it. AT-05 (a changed file or a wrong expected hash fails; a miss is logged with its reason), AT-06 (recorded fields and `misses.json`), AT-09 (a new run on a purged
