@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -11,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from agents.hooks.contracts import ContractError
 from runtime.core.context import contained
+from runtime.providers.cache import provider_context
 from runtime.providers.capture import record_from_dict
 from runtime.providers.timecut import Record, format_instant, parse_instant
 from runtime.store.artifacts import hash_file
@@ -113,6 +115,15 @@ class FrozenCopy:
         ):
             raise DatasetMismatch("A dataset copy file changed")
         return cls(binding, folder, cache_root / MISSES_FILE)
+
+    @classmethod
+    def for_provider(cls, provider_id: str) -> FrozenCopy:
+        """Open the run's copy inside its owned MCP provider process."""
+        root = provider_context(provider_id).root
+        return cls.open(DatasetBinding.from_environment(os.environ), root)
+
+    def owns(self, symbol: str) -> bool:
+        return symbol.strip().upper().lstrip("$") == self.binding.ticker
 
     def records(self, source: str) -> list[Record]:
         data = json.loads((self.folder / f"{source}.json").read_text("utf-8"))

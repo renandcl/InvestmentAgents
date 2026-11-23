@@ -16,14 +16,14 @@ Parameters:
 Supported indicators include:
 `close_50_sma`, `close_200_sma`, `close_10_ema`, `macd`, `macds`, `macdh`, `rsi`, `boll`, `boll_ub`, `boll_lb`, `atr`, `vwma`, `mfi`.
 
-`get_stockstats_indicators_report_online`
+`get_stockstats_indicators_report`
 
 Parameters:
-- `symbol`, `indicator`, `curr_date`, optional `look_back_days` (default 30). Always uses live fetch (online=True) before computing the indicator window.
+- `symbol`, `indicator`, `curr_date` (an inclusive New York date), optional `look_back_days` (default 30).
 
-## Caching
+## Data
 
-Price history stored as CSV named `{SYMBOL}-YFin-data-<start>-<end>.csv` in `data/market_data/price_data`. Indicator values are computed on demand (no separate cache file).
+Indicators are computed from the unrounded adjusted daily bars of the run's frozen study copy (spec 006); the server never calls Yahoo Finance. A `curr_date` after the run's cutoff is limited to the last admitted date, and the output starts with a note saying so.
 
 ## Run
 

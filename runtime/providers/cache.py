@@ -10,7 +10,6 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from agents.hooks.contracts import ContractError
@@ -143,13 +142,3 @@ def service_cache(provider_id: str, cache: RunCache | None = None) -> RunCache:
         raise RunContextMismatch("Wrong provider cache")
     cache.context.path()
     return cache
-
-
-def configure_yfinance(cache: RunCache, *, yfinance: ModuleType) -> None:
-    # yfinance's process-level singleton caches are safe only inside its owned
-    # one-run provider process; never switch them in the application process.
-    if provider_context(cache.context.provider_id) != cache.context:
-        raise RunContextMismatch("YFinance must run in its owned provider process")
-    path = cache.context.path("vendor", "yfinance")
-    path.mkdir(parents=True, exist_ok=True)
-    yfinance.set_tz_cache_location(str(path))

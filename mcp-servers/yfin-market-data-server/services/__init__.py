@@ -1,3 +1,3 @@
-from .yfin_service import YFinMarketDataService
+from .yfin_service import serve
 
-__all__ = ["YFinMarketDataService"]
+__all__ = ["serve"]

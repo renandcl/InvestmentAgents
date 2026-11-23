@@ -36,9 +36,9 @@ with MCPClient("yfin", command=["uv", "run", "python", "-m", "yfin-market-data-s
 
 ## Notes
 - Date validation is strict (YYYY-MM-DD) and errors will bubble as validation errors in the MCP layer if malformed.
-- If no rows are returned (e.g., symbol delisted or dates out of range) a plain message is returned instead of a table.
-- `end_date` is exclusive per `yfinance` API; for a single day of data supply `start_date` = day and `end_date` = next day.
-- Uses live Yahoo Finance data via the `yfinance` library with a local on-disk cache (`data/market_data`).
+- The tool serves the run's frozen study copy (spec 006) and never calls Yahoo Finance. `capture.py` alone fetches the adjusted daily history once for `utils.extract_dataset`.
+- `start_date` and `end_date` are inclusive New York dates. An end after the run's cutoff is limited to the last admitted date, and the output starts with a note saying so.
+- Prices are rounded to 2 decimals. Another ticker, a window after the cutoff or an empty window returns "No data available (<reason>)." and is logged to the run's `misses.json`.
 
 ## Future Enhancements
 - Optional intraday intervals.

@@ -4,7 +4,7 @@ import atexit
 import json
 import shutil
 import tempfile
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time
 from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
@@ -41,7 +41,7 @@ def write_dataset(root, dataset_id, pairs, files=(("prices.json", {"records": []
         midnight = datetime.combine(date.fromisoformat(day), time.min, NEW_YORK)
         dates[day] = {
             "date": day,
-            "cutoff": format_instant(midnight - timedelta(days=1)),
+            "cutoff": format_instant(midnight),
         }
     tickers = {ticker: uuid4().hex[:16] for ticker, _ in pairs}
     manifest = {"version": 1, "dataset_id": dataset_id, "tickers": tickers}

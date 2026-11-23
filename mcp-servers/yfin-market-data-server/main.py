@@ -12,34 +12,30 @@ provider_context("yfin-market-data-server")
 from mcp.server.fastmcp import FastMCP
 
 from models import YFinDataParameters
-from services import YFinMarketDataService
+from runtime.providers.dataset import FrozenCopy
+from services import serve
 
-mcp = FastMCP("yfin-market-data-server", "Yahoo Finance market data provider")
-service = YFinMarketDataService()
+mcp = FastMCP("yfin-market-data-server", "Frozen daily market data")
+copy = FrozenCopy.for_provider("yfin-market-data-server")
 
 
 @mcp.tool()
 def get_yfin_market_data(symbol: str, start_date: str, end_date: str) -> str:
-    """Fetch historical OHLCV market data for a symbol from Yahoo Finance.
+    """Return daily adjusted OHLCV bars for a symbol.
 
     Args:
         symbol: Ticker symbol, e.g. AAPL
-        start_date: Start date yyyy-mm-dd
-        end_date: End date yyyy-mm-dd
+        start_date: Start date yyyy-mm-dd, an inclusive New York date
+        end_date: End date yyyy-mm-dd, an inclusive New York date
 
-    Returns a markdown table by default or CSV when format="csv".
-    Date range is inclusive of start_date and exclusive of end_date per yfinance behavior (end acts as a boundary).
+    Returns a markdown table with prices rounded to 2 decimals. Dates after the
+    data available for this analysis are limited, and the output says so.
     """
     try:
         params = YFinDataParameters(
             symbol=symbol, start_date=start_date, end_date=end_date
         )
-
-        return service.get_data(
-            symbol=params.symbol,
-            start_date=params.start_date,
-            end_date=params.end_date,
-        )
+        return serve(copy, params.symbol, params.start_date, params.end_date)
     except Exception as e:
         return f"Error: {str(e)}"
 

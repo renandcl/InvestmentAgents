@@ -12,25 +12,26 @@ provider_context("stockstats-market-data-server")
 from mcp.server.fastmcp import FastMCP
 
 from models import StockstatsIndicatorParameters
-from services import StockstatsService
+from runtime.providers.dataset import FrozenCopy
+from services import serve
 
 mcp = FastMCP("stockstats-market-data")
-service = StockstatsService()
+copy = FrozenCopy.for_provider("stockstats-market-data-server")
 
 
 @mcp.tool()
 def get_stockstats_indicators_report(
     symbol: str, indicator: str, curr_date: str, look_back_days: int = 30
 ) -> str:
-    """Retrieve indicator window with a default 30-day lookback.
+    """Return daily values of one technical indicator over a lookback window.
 
     Args:
         symbol: Ticker symbol, e.g. AAPL
         indicator: Stockstats indicator name (e.g. rsi, macd, macdh, macds, boll, boll_ub, boll_lb, atr, vwma, mfi, close_50_sma, close_200_sma, close_10_ema)
-        curr_date: Current trading date YYYY-MM-DD
-        look_back_days: Days to look back (default 30) for online report
+        curr_date: Last date of the window YYYY-MM-DD, an inclusive New York date
+        look_back_days: Calendar days before curr_date to include (default 30)
 
-    Convenience wrapper mapping to get_indicator_series with online=True.
+    Dates after the data available for this analysis are limited, and the output says so.
     """
     try:
         params = StockstatsIndicatorParameters(
@@ -39,12 +40,12 @@ def get_stockstats_indicators_report(
             curr_date=curr_date,
             look_back_days=look_back_days,
         )
-
-        return service.get_stock_stats_indicators_window(
-            symbol=params.symbol,
-            indicator=params.indicator,
-            curr_date=params.curr_date,
-            look_back_days=params.look_back_days,
+        return serve(
+            copy,
+            params.symbol,
+            params.indicator,
+            params.curr_date,
+            params.look_back_days,
         )
     except Exception as e:
         return f"Error: {str(e)}"
