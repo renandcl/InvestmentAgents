@@ -40,13 +40,19 @@ async def run_analysis(
 
 
 def recorded_runs(folder: Path) -> list[dict[str, Any]]:
-    """Read the date, status and dataset of every run stored in a folder."""
+    """Read the date, status and dataset of every initialized run in a folder."""
     runs = []
     for database in sorted(folder.glob("*/run.sqlite3")):
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-            identity, config, status = db.execute(
-                "SELECT identity,config,status FROM run WHERE singleton=1"
-            ).fetchone()
+            try:
+                row = db.execute(
+                    "SELECT identity,config,status FROM run WHERE singleton=1"
+                ).fetchone()
+            except sqlite3.OperationalError:
+                row = None
+        if row is None:
+            continue  # Interrupted initialization: an uncommitted attempt.
+        identity, config, status = row
         runs.append(
             {
                 "date": json.loads(identity)["current_date"],
@@ -114,7 +120,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     dataset = (args.dataset_id, args.dataset_hash)
     folders = (
-        [p for p in output_root.iterdir() if p.is_dir()] if output_root.is_dir() else []
+        [output_root, *(p for p in output_root.iterdir() if p.is_dir())]
+        if output_root.is_dir()
+        else []
     )
     if any(run["dataset"] != dataset for f in folders for run in recorded_runs(f)):
         print(f"Output root {output_root} holds runs of another dataset")

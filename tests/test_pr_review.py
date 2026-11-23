@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from uuid import uuid4
 
 from isolation_helpers import new_runtime, study_options, write_dataset
 from test_run_lifecycle import ReportingAgent
@@ -70,10 +71,10 @@ class ReviewUnitTests(unittest.TestCase):
                 db.execute("UPDATE run SET status='SUCCEEDED'")
             return SimpleNamespace(run_id=runtime.context.run_id, status="SUCCEEDED")
 
-        def batch(dataset_id, dataset_hash):
+        def batch(dataset_id, dataset_hash, output="study-runs"):
             arguments = ["--dataset-id", dataset_id, "--dataset-hash", dataset_hash]
             arguments += ["--dataset-root", str(datasets)]
-            arguments += ["--output-root", str(self.root / "study-runs")]
+            arguments += ["--output-root", str(self.root / output)]
             with (
                 patch.object(main, "run_analysis", side_effect=analyze),
                 patch("sys.stdout", new_callable=io.StringIO) as output,
@@ -91,10 +92,24 @@ class ReviewUnitTests(unittest.TestCase):
         )
         calls.clear()
         failing.clear()
+        interrupted = next((self.root / "study-runs").iterdir()) / uuid4().hex
+        interrupted.mkdir()
+        (interrupted / "run.sqlite3").touch()
         self.assertEqual(batch("study", digest)[0], 0)
         self.assertEqual(calls, [("MSFT", dates[1]), ("MSFT", dates[2])])
         calls.clear()
         self.assertEqual(batch("other", other)[0], 1)
+        standalone = {"dataset_id": "other", "dataset_hash": other}
+        create_run(
+            RunConfig(
+                "AAPL",
+                dates[0],
+                output_root=self.root / "standalone",
+                dataset_root=datasets,
+                **standalone,
+            )
+        )
+        self.assertEqual(batch("study", digest, "standalone")[0], 1)
         self.assertEqual(calls, [])
 
     def test_report_follows_workflow_with_final_decision_last(self):
