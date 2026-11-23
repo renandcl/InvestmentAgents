@@ -711,6 +711,8 @@ as a mismatch) and `atomic_write` from `runtime.store.artifacts`, and `canonical
     `max_posts` (at most 100), insider transactions 100.
 *   GDELT stop words: a, an, and, are, as, at, be, by, for, from, in, is, it, of, on, or, that, the, to,
     was, were, will, with.
+*   Study tickers and company names live once in `runtime/providers/universe.py`; the extractor, Reddit and GDELT
+    derive their values from it, and GDELT adds "Google" for GOOGL.
 *   GDELT ticker queries: AAPL `("Apple" OR AAPL)`, MSFT `("Microsoft" OR MSFT)`, GOOGL
     `("Alphabet" OR "Google" OR GOOGL)`, AMZN `("Amazon" OR AMZN)`, META `("Meta Platforms" OR META)`,
     TSLA `("Tesla" OR TSLA)`, NVDA `("Nvidia" OR NVDA)`. Macro query: `("Federal Reserve" OR inflation OR

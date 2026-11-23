@@ -16,6 +16,7 @@ from urllib.request import Request, urlopen
 from runtime.providers.cache import service_cache
 from runtime.providers.capture import slice_finished, write_slice
 from runtime.providers.timecut import NEW_YORK, Record, parse_instant
+from runtime.providers.universe import STUDY_COMPANIES
 
 if TYPE_CHECKING:
     from runtime.providers.cache import RunCache
@@ -30,14 +31,12 @@ RETRY_WAITS = (30, 60, 120, 240)
 TOOL_PAUSE_SECONDS = 5
 TOOL_RETRY_WAITS = (30, 60)
 TOOL_MAX_RESULTS = 50
+EXTRA_NAMES = {"GOOGL": ("Google",)}
 TICKER_QUERIES = {
-    "AAPL": '("Apple" OR AAPL)',
-    "MSFT": '("Microsoft" OR MSFT)',
-    "GOOGL": '("Alphabet" OR "Google" OR GOOGL)',
-    "AMZN": '("Amazon" OR AMZN)',
-    "META": '("Meta Platforms" OR META)',
-    "TSLA": '("Tesla" OR TSLA)',
-    "NVDA": '("Nvidia" OR NVDA)',
+    ticker: "("
+    + " OR ".join(f'"{n}"' for n in (name, *EXTRA_NAMES.get(ticker, ())))
+    + f" OR {ticker})"
+    for ticker, name in STUDY_COMPANIES.items()
 }
 MACRO_QUERY = (
     '("Federal Reserve" OR inflation OR "interest rates" OR recession OR tariffs'

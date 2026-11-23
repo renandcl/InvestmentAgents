@@ -11,6 +11,7 @@ from praw.models import Submission
 from runtime.providers.cache import service_cache
 from runtime.providers.capture import read_slice, slice_finished, write_slice
 from runtime.providers.timecut import NEW_YORK, Record, parse_instant
+from runtime.providers.universe import STUDY_COMPANIES
 
 if TYPE_CHECKING:
     from runtime.providers.cache import RunCache
@@ -36,20 +37,11 @@ ACTIVE_SUBREDDITS = ("stocks", "investing", "ValueInvesting", "Daytrading", "opt
 REACHED_SUBREDDITS = 3
 SOURCE = "reddit_posts"
 LOOKBACK_DAYS = 7
-COMPANY_NAMES = {
-    "AAPL": "Apple",
-    "MSFT": "Microsoft",
-    "GOOGL": "Alphabet",
-    "AMZN": "Amazon",
-    "META": "Meta Platforms",
-    "TSLA": "Tesla",
-    "NVDA": "Nvidia",
-}
 POST_FIELDS = ("id", "title", "selftext", "created_utc", "subreddit", "reddit_url")
 
 
 def _queries(ticker: str) -> dict[str, str]:
-    return {"symbol": ticker, "cashtag": f"${ticker}", "name": COMPANY_NAMES[ticker]}
+    return {"symbol": ticker, "cashtag": f"${ticker}", "name": STUDY_COMPANIES[ticker]}
 
 
 def fetch(request: dict[str, Any], output: Path) -> None:

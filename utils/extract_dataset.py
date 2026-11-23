@@ -28,9 +28,10 @@ from runtime.providers.timecut import (
     parse_instant,
     study_dates,
 )
+from runtime.providers.universe import STUDY_COMPANIES
 from runtime.store.artifacts import hash_file
 
-TICKERS = ("AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "NVDA")
+TICKERS = tuple(STUDY_COMPANIES)
 MARKET_CLOSE = time(16, 0)
 DATA_ROOT = REPO_ROOT / "data"
 PURGED_MARKER = "purged.json"
