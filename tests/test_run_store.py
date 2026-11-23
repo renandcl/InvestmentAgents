@@ -15,6 +15,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
+from isolation_helpers import study_options
+
 from agents.hooks.contracts import ContractError
 from agents.hooks.specs import AGENT_SPECS
 from runtime.core.context import RunConfig, allocate_context, resolve_models
@@ -30,6 +32,7 @@ from runtime.core.errors import (
     UnsafeRunPath,
 )
 from runtime.core.types import ArtifactRecord, Contribution
+from runtime.providers.dataset import resolve_copy
 from runtime.store import RunStore
 
 PROVENANCE = {
@@ -41,10 +44,15 @@ PROVENANCE = {
 
 
 def make_store(root, *, start=True):
-    config = RunConfig("AAPL", "2026-01-01", output_root=Path(root))
+    config = RunConfig(
+        "AAPL",
+        "2026-01-01",
+        output_root=Path(root),
+        **study_options("AAPL", "2026-01-01"),
+    )
     context = allocate_context(config)
     store = RunStore(context)
-    store.initialize(config, PROVENANCE)
+    store.initialize(config, PROVENANCE, resolve_copy(config))
     if start:
         store.transition("CREATED", "RUNNING")
     return store
@@ -90,7 +98,10 @@ class ContextTests(unittest.TestCase):
     def test_fresh_identity_and_collision_leaves_bytes_unchanged(self):
         with TemporaryDirectory() as tmp:
             config = RunConfig(
-                "../AAPL", "2026-01-01", output_root=Path(tmp) / "space á"
+                "../AAPL",
+                "2026-01-01",
+                output_root=Path(tmp) / "space á",
+                **study_options(),
             )
             fixed = uuid4()
             a = allocate_context(config, id_factory=lambda: fixed)
@@ -111,11 +122,14 @@ class ContextTests(unittest.TestCase):
                 {"current_date": "20260101"},
                 {"busy_timeout": float("nan")},
                 {"memory_mode": "GLOBAL"},
+                {"dataset_id": ""},
+                {"dataset_hash": ""},
             ):
                 values = {
                     "ticker": "AAPL",
                     "current_date": "2026-01-01",
                     "output_root": root,
+                    **study_options(),
                 } | kwargs
                 with self.assertRaises(InvalidRunConfig):
                     RunConfig(**values)
@@ -124,7 +138,12 @@ class ContextTests(unittest.TestCase):
     def test_containment_rejects_injected_components_and_real_redirect(self):
         with TemporaryDirectory() as tmp:
             context = allocate_context(
-                RunConfig("AAPL", "2026-01-01", output_root=Path(tmp) / "runs")
+                RunConfig(
+                    "AAPL",
+                    "2026-01-01",
+                    output_root=Path(tmp) / "runs",
+                    **study_options(),
+                )
             )
             for name in ("..", "../escape", "a/b", "C:\\escape", "/absolute", "a:b"):
                 with self.assertRaises(UnsafeRunPath):
@@ -501,6 +520,7 @@ class StoreTests(unittest.TestCase):
         for kind, name, data in (
             ("state", "shared_document.json", b"{}"),
             ("report", "report.md", b"decision"),
+            ("misses", "misses.json", b'{"misses":[],"version":1}'),
         ):
             self.store.context.path(name).write_bytes(data)
             artifacts.append(
@@ -529,7 +549,7 @@ class StoreTests(unittest.TestCase):
             expected_sequence=snapshot.sequence,
         )
         self.assertEqual(record["status"], "SUCCEEDED")
-        self.assertEqual(len(record["artifacts"]), 2)
+        self.assertEqual(len(record["artifacts"]), 3)
         with self.assertRaises(RunNotWritable):
             publish(self.store, "news_analyst")
 

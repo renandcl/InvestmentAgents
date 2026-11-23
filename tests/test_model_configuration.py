@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from isolation_helpers import study_options
 from strands import Agent
 
 from runtime.core.context import RunConfig
@@ -38,7 +39,7 @@ class ModelConfigurationTests(unittest.TestCase):
                 ):
                     instance = classes[0].__new__(classes[0])
                     instance.runtime = SimpleNamespace(
-                        config=RunConfig("AAPL", "2025-08-01")
+                        config=RunConfig("AAPL", "2025-08-01", **study_options())
                     )
                     instance._init_model()
                     kwargs = model.call_args.kwargs

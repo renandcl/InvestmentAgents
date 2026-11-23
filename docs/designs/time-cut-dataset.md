@@ -205,6 +205,15 @@ Decided by the author on 2026-11-18. The Technical Plan builds on these.
     pipeline triggers it.
 *   **Scoring prices live outside the agent dataset** and are read only by the
     scoring step.
+*   **SEC EDGAR replaces SimFin for financial statements** (decided 2026-11-19). The
+    author's SimFin CSVs end in August 2024, before the study window, so no date could meet
+    the 120-day rule. EDGAR's XBRL company facts are free, carry each filing's `filed` date
+    and need only a contact `SEC_USER_AGENT`. EDGAR gets its own server,
+    `edgar-fundamentals-data-server`, with its own `.env` and tools named for it
+    (`get_edgar_balance_sheet`, `get_edgar_cashflow`, `get_edgar_income_statement`), because each
+    server maps to one vendor. PR 3 adds it with live tools in the same layout as the other
+    servers, switches the fundamentals analyst to it and removes the SimFin server; PR 8 makes
+    the tools serve the frozen copy.
 
 ## Open Questions
 
@@ -216,20 +225,18 @@ Decided by the author on 2026-11-18. The Technical Plan builds on these.
     settles the first study date.
 *   **Finnhub page maximums.** The maximum records per response for company news and insider
     transactions are unmeasured, so PRs 3 and 4 measure them live.
-*   **SimFin freshness.** How recent the author's SimFin CSVs are is unmeasured, so `capture`
-    checks it first.
+*   **SimFin freshness.** Resolved: the CSVs end in August 2024, so SEC EDGAR replaces SimFin
+    (Design Decisions).
 
 ## Critical User Journeys (CUJs)
 
 ### CUJ 1: Capture and build a study dataset
 
-*   **Given**: API keys for Finnhub and Reddit, the SimFin CSVs (downloaded with
-    `mcp-servers/simfin-fundamentals-data-server/data/download_data.py`), a capture ID, a
+*   **Given**: API keys for Finnhub and Reddit, an SEC contact `SEC_USER_AGENT`, a capture ID, a
     dataset ID, the seven tickers, a candidate date range and the latest model
     training cutoff.
 *   **When**: The author runs `capture` once and then `build`.
-*   **Then**: `capture` first reports each ticker's latest SimFin `Publish Date` and stops if
-    any ticker cannot meet the 120-day rule. Raw responses are stored once. For every covered (ticker, date) there
+*   **Then**: Raw responses are stored once. For every covered (ticker, date) there
     is a frozen copy holding only records public by that date's cutoff, plus a
     coverage report, a separate scoring-price file and a printed dataset hash.
 
@@ -335,7 +342,7 @@ Every frozen record has the shape
 | Source / tool | `public_at` | Lookback in a copy |
 |---|---|---|
 | yfinance bars, stockstats | the bar's trading day (date-only rule) | full history |
-| SimFin statements | `Publish Date` (date-only rule) | all published statements |
+| SEC EDGAR statements | the filing's `filed` date (date-only rule) | all published statements |
 | Finnhub insider transactions | `filingDate` (date-only rule) | 30 days by `filingDate` |
 | Finnhub insider sentiment | third weekday (Monday to Friday) of the following month (date-only rule), to allow for late filings | latest admitted month with a row, at most three months old |
 | Finnhub company news | `datetime` epoch | 7 days |
@@ -352,7 +359,7 @@ Each service module has three parts:
 *   `serve` reads the frozen copy, applies the time rules and filters. News, social and
     insider tools sort newest first then by `id` and apply a cap; GDELT ranks by matched words
     first. Price, indicator and
-    SimFin tools keep their chronological output and have no cap.
+    statement tools keep their chronological output and have no cap.
 
 A small `capture.py` beside each server's `main.py` exposes `fetch` and `normalize`
 to the extractor. Tool functions in `main.py` call only `serve`.
@@ -403,7 +410,7 @@ and removing a leading `$`. The returned text for a miss is "no data available",
 #### Component 6: Extractor (`utils/extract_dataset.py`, new command)
 
 *   `capture` takes a capture ID, a candidate date range and a minimum study date (the
-    latest model training cutoff). It first checks SimFin freshness against the end of the candidate range, then captures market bars, derives each
+    latest model training cutoff). It first captures market bars, derives each
     candidate's cutoff, execution date and exit date, and writes `candidates.json`,
     which the GDELT and Reddit children read.
 *   `capture` starts one child process per provider through `uv run`, passing that
@@ -431,13 +438,13 @@ and removing a leading `$`. The returned text for a miss is "no data available",
 `coverage_rule_met` follows one rule per source. A *saturated page* is one that returns the
 vendor's maximum number of records, which PRs 3 and 4 measure live and record in Fixed values.
 `fetch` splits a saturated sub-window until it is unsaturated, and coverage fails only if a
-one-day window still saturates. The 120-day SimFin rule allows one quarterly reporting
+one-day window still saturates. The 120-day statement rule allows one quarterly reporting
 cycle. `finance` is excluded from the Reddit count because it holds almost no ticker posts.
 
 | Source | `coverage_rule_met` is true when |
 |---|---|
 | Prices | Bars exist for the last trading day before D, for D and for the exit date. |
-| SimFin | The latest admitted quarterly statement was published at most 120 days before the cutoff. |
+| SEC EDGAR statements | The latest admitted 10-Q or 10-K statement was filed at most 120 days before the cutoff. |
 | Finnhub insider transactions | Capture reached `required_start` (30 days) with no saturated page. |
 | Finnhub insider sentiment | The response was reachable. A month with no row is reported as `no_records` and does not break the calendar. |
 | Finnhub company news | Capture reached `required_start` (7 days) with no saturated page. |
@@ -451,7 +458,7 @@ cycle. `finance` is excluded from the Reddit count because it holds almost no ti
 expected value, refuses a purged dataset and resolves the copy. `safe_config` records
 the dataset ID, hash and cutoff, plus the memory LLM and embedding model IDs.
 `server_parameters` passes the two reserved variables and removes vendor key names
-(`FINNHUB_API_KEY`, `SIMFIN_API_KEY` and `REDDIT_*`) from the child environment. At finish,
+(`FINNHUB_API_KEY`, `SEC_USER_AGENT` and `REDDIT_*`) from the child environment. At finish,
 the run gathers each provider's `misses.jsonl` into one hashed `misses.json` artifact. All
 study providers start with `env_file=False`.
 
@@ -704,6 +711,8 @@ as a mismatch) and `atomic_write` from `runtime.store.artifacts`, and `canonical
     `max_posts` (at most 100), insider transactions 100.
 *   GDELT stop words: a, an, and, are, as, at, be, by, for, from, in, is, it, of, on, or, that, the, to,
     was, were, will, with.
+*   Study tickers and company names live once in `runtime/providers/universe.py`; the extractor, Reddit and GDELT
+    derive their values from it, and GDELT adds "Google" for GOOGL.
 *   GDELT ticker queries: AAPL `("Apple" OR AAPL)`, MSFT `("Microsoft" OR MSFT)`, GOOGL
     `("Alphabet" OR "Google" OR GOOGL)`, AMZN `("Amazon" OR AMZN)`, META `("Meta Platforms" OR META)`,
     TSLA `("Tesla" OR TSLA)`, NVDA `("Nvidia" OR NVDA)`. Macro query: `("Federal Reserve" OR inflation OR
@@ -758,7 +767,7 @@ data/datasets/<dataset-id>/copies/<copy-key>/coverage.json
 data/scoring/<dataset-id>/scoring.json
 ```
 
-*   Source keys: `prices`, `simfin_balance`, `simfin_cashflow`, `simfin_income`, `insider_transactions`,
+*   Source keys: `prices`, `edgar_balance`, `edgar_cashflow`, `edgar_income`, `insider_transactions`,
     `insider_sentiment`, `finnhub_news`, `gdelt_news`, `reddit_posts`.
 *   The ticker key is the first 16 hex characters of SHA-256 over the ticker. The copy key is the same over
     `<ticker>|<YYYY-MM-DD>`.
@@ -806,11 +815,11 @@ The outer key in each example names the file; the file holds the value.
 | Source key | `id` | Row dropped when |
 |---|---|---|
 | `prices` | bar date | The date or close is missing |
-| `simfin_*` | `<freq>\|<Report Date>\|<Publish Date>` | `Publish Date` is missing or invalid |
+| `edgar_*` | `<freq>\|<Report Date>\|<Publish Date>`, where `freq` is `annual` (10-K) or `quarterly` (10-Q) | `filed` is missing or invalid |
 | `insider_transactions` | `<filing id>\|<name>\|<transactionDate>\|<transactionCode>\|<share>\|<transactionPrice>` | `filingDate` is missing or invalid |
 | `insider_sentiment` | `YYYY-MM` | The year or month is missing |
 | `finnhub_news` | vendor article `id`, else URL | `datetime` is missing or invalid |
-| `gdelt_news` | URL | `seendate` is missing or invalid |
+| `gdelt_news` | `<D>\|<URL>`, so each copy keeps only its own date's window | `seendate` is missing or invalid |
 | `reddit_posts` | post ID | `created_utc` is missing |
 
 Duplicate IDs keep the first record. Dropped rows are counted in `coverage.json` as `dropped_rows`.
@@ -838,7 +847,7 @@ says "inclusive New York date". A reversed window returns "no data available" wi
 |---|---|---|---|
 | `get_yfin_market_data` | Today's table, rounded to 2 decimals | `start_date`, `end_date`, end inclusive | End date is inclusive |
 | `get_stockstats_indicators_report` | Today's text | `curr_date`, `look_back_days` from the clamped date | Inclusive New York date |
-| `get_balance_sheet`, `get_cashflow`, `get_income_statements` | Today's text, latest admitted statement | `curr_date` | Inclusive New York date |
+| `get_edgar_balance_sheet`, `get_edgar_cashflow`, `get_edgar_income_statement` | Today's text, latest admitted statement | `curr_date` | New tools; inclusive New York date |
 | `get_insider_transactions` | Today's text, 30 days by `filingDate` | `curr_date` | Filing date window |
 | `get_insider_sentiment` | Today's text, latest admitted month with a row, at most three months before the cutoff | `curr_date` | Latest admitted month |
 | `get_finnhub_news` | Today's text | `start_date`, `end_date` | Inclusive New York date |
@@ -906,7 +915,7 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 #### 6. `README.md` and `mcp-servers/reddit-news-data-server/README.md` (Modify)
 
 *   **Type / Scope**: Documentation.
-*   **Proposed Changes**: Add forward notes that point to spec 006, because the code still uses DuckDuckGo and `get_reddit_news` until PR 9.
+*   **Proposed Changes**: Add forward notes that point to spec 006, because the code still uses DuckDuckGo until PR 4 and `get_reddit_news` until PR 9.
 
 ### PR 2: Time rules, extractor and market capture
 
@@ -948,23 +957,26 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 
 ### PR 3: Fundamentals capture
 
-#### 12. `mcp-servers/simfin-fundamentals-data-server/capture.py` (Create); `mcp-servers/simfin-fundamentals-data-server/services/balance_sheet_service.py`, `mcp-servers/simfin-fundamentals-data-server/services/cashflow_service.py`, `mcp-servers/simfin-fundamentals-data-server/services/income_service.py`, `utils/extract_dataset.py` (Modify)
+#### 12. `mcp-servers/edgar-fundamentals-data-server/` with `pyproject.toml`, `README.md`, `main.py`, `models/`, `capture.py`, `services/edgar_service.py`, `services/statements_service.py`, `.env.example` (Create); `pyproject.toml`, `runtime/providers/capture.py`, `runtime/providers/mcp.py`, `utils/extract_dataset.py`, `agents/analysts/fundamentals_analyst/agent.py`, `CLAUDE.md`, `AGENTS.md`, `README.md` (Modify); `mcp-servers/simfin-fundamentals-data-server/` (Delete)
 
-*   **Type / Scope**: MCP services and extractor.
-*   **Proposed Changes**: `fetch` reads the CSVs once; `normalize` emits one record per statement. Remove the `print()` calls that write to the stdio protocol channel. Register SimFin in
-    `CAPTURE_PROVIDERS`. `capture` runs the SimFin freshness check first, against the end of the candidate range.
+*   **Type / Scope**: MCP service and extractor.
+*   **Proposed Changes**: `fetch` stores each ticker's EDGAR company facts once, using `SEC_USER_AGENT` from the server's `.env`. `normalize` emits one record per 10-K or 10-Q filing and
+    statement, from a fixed list of US GAAP concepts. Each statement uses one span: a 10-Q income statement uses the quarter, a 10-Q cash flow statement the year to date (the only span
+    10-Qs report), and a 10-K the full year. The span comes from the filing's fiscal period, every duration value in a statement shares one start, and
+    a trailing-year value never replaces year to date. The server's `get_edgar_*` tools return the latest statement filed on or before `curr_date` from the same records, fetched live and cached per run until PR 8. Provider `.env` files are loaded only for `fetch`, so `build` runs offline without them. Providers may return coverage by date and source from `normalize`, which `build` merges; a date a provider does not cover counts as
+    unreachable. Register the provider in `CAPTURE_PROVIDERS`.
 
 #### 13. `mcp-servers/finnhub-fundamentals-data-server/capture.py` (Create); `mcp-servers/finnhub-fundamentals-data-server/services/insider_transactions_service.py`, `mcp-servers/finnhub-fundamentals-data-server/services/insider_sentiment_service.py`, `utils/extract_dataset.py` (Modify)
 
 *   **Type / Scope**: MCP services and extractor.
 *   **Proposed Changes**: Transactions `fetch` starts 30 days before the earliest `required_start` and uses 30-day sub-windows, halving a saturated one down to one day. Filings of trades older than
-    that start are not captured. Sentiment `fetch` covers the 12 months before the last candidate. `normalize` applies the `public_at` rules. Measure `INSIDER_PAGE_MAX` live and register the provider.
+    that start are not captured, so a saturated page counts against a candidate when it lies within 30 days before that candidate's lookback. Sentiment `fetch` covers four months before the first candidate through the last, so every candidate's three-month lookback is reached. `normalize` applies the `public_at` rules. Measure `INSIDER_PAGE_MAX` live and register the provider.
 
 #### 14. `tests/test_extract_dataset.py` (Modify)
 
 *   **Type / Scope**: Unit tests.
-*   **Proposed Changes**: Normalisation cases for SimFin and both insider sources, including a late filing, the third-weekday rule, the SimFin freshness stop, the 120-day rule, saturated splitting and
-    one-day saturation (AT-08).
+*   **Proposed Changes**: Normalisation cases for EDGAR and both insider sources, including each filing's own statement span, a late filing, the third-weekday rule, the 120-day rule,
+    saturated splitting, one-day saturation and a provider gap that excludes a date from the calendar (AT-08).
 
 ### PR 4: News capture
 
@@ -973,12 +985,13 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 *   **Type / Scope**: MCP service and extractor.
 *   **Proposed Changes**: `fetch` uses 30-day sub-windows, halving a saturated one down to one day; `normalize` emits one record per article. Measure `NEWS_PAGE_MAX` live and register the provider.
 
-#### 16. `mcp-servers/gdelt-news-data-server/pyproject.toml`, `mcp-servers/gdelt-news-data-server/README.md`, `mcp-servers/gdelt-news-data-server/__init__.py`, `mcp-servers/gdelt-news-data-server/capture.py`, `mcp-servers/gdelt-news-data-server/services/__init__.py`, `mcp-servers/gdelt-news-data-server/services/gdelt_news_service.py` (Create); `utils/extract_dataset.py` (Modify)
+#### 16. `mcp-servers/gdelt-news-data-server/` with `pyproject.toml`, `README.md`, `__init__.py`, `main.py`, `models/`, `capture.py`, `services/__init__.py`, `services/gdelt_news_service.py` (Create); `utils/extract_dataset.py`, `runtime/providers/mcp.py`, `agents/analysts/news_analyst/agent.py`, `agents/analysts/news_analyst/prompt.txt`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `tests/test_provider_isolation.py`, `tests/test_social_sentiment.py` (Modify); `mcp-servers/duckduckgo-news-data-server/` (Delete)
 
 *   **Type / Scope**: New workspace package and extractor.
-*   **Proposed Changes**: The package uses the standard library `urllib` and declares `packages = ["services"]` until PR 9 adds `models`. `fetch` requests
+*   **Proposed Changes**: The package follows the other servers' layout and uses the standard library `urllib`. Its `get_gdelt_news(query, start_date, end_date)` tool searches GDELT live for the inclusive New York dates, 5 seconds after the previous request with two retries, caches the response per run and lists up to 50 unique URLs, newest first. `PROVIDERS` and the news analyst use GDELT in place of DuckDuckGo, the news prompt names GDELT, and the DuckDuckGo server is removed. `fetch` requests
     `https://api.gdeltproject.org/api/v2/doc/doc?query=<query> sourcelang:english&mode=artlist&format=json&maxrecords=250&sort=hybridrel&startdatetime=<YYYYMMDDHHMMSS>&enddatetime=<YYYYMMDDHHMMSS>` once per pool and
-    candidate date, 20 seconds apart, with a 60-second timeout and five attempts waiting 30, 60, 120 and 240 seconds. Exhausted retries set `reachable: false` for that window. `normalize` reads each candidate's
+    candidate date, 20 seconds apart, with a 60-second timeout and five attempts waiting 30, 60, 120 and 240 seconds. Exhausted retries leave that window unfinished, so coverage reports
+    `reachable: false` and a resumed capture retries it. The macro pool is stored once under `gdelt_news/macro/` and shared by every ticker. `normalize` reads each candidate's
     cutoff from the request, applies the `seendate` cut, removes duplicate URLs, sets `pool` to `ticker` or `macro` (a URL in both stays `ticker`) and marks a window truncated at 250 articles. A copy uses only date D's window.
     The live check passes when the macro query and one ticker query each return at least one article.
 
@@ -1018,7 +1031,7 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 
 *   **Type / Scope**: Python module.
 *   **Proposed Changes**: `DatasetMismatch(ContractError)`. `DatasetBinding` (frozen dataclass: `dataset_id`, `dataset_hash`, `dataset_dir: Path`, `copy_key`, `ticker`, `cutoff: datetime`). `resolve_copy(config: RunConfig) -> DatasetBinding` verifies the manifest hash,
-    refuses a dataset with `purged.json` and fails on an unknown (ticker, date). `DatasetContext` (the same fields, read from the provider environment). `FrozenCopy.open(context) -> FrozenCopy`; `records(source: str) -> list[Record]`;
+    refuses a dataset with `purged.json` and fails on an unknown (ticker, date). `DatasetBinding.environment()` gives the five provider variables and `DatasetBinding.from_environment(environ)` reads them back in the provider. `FrozenCopy.open(binding, cache_root) -> FrozenCopy`, which logs misses to `<cache_root>/misses.jsonl`; `records(source: str) -> list[Record]`;
     `miss(tool: str, arguments: Mapping[str, Any], reason: str) -> str`.
 
 #### 23. `runtime/core/context.py` (Modify)
@@ -1047,21 +1060,21 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 #### 27. `runtime/providers/mcp.py` (Modify)
 
 *   **Type / Scope**: Python module.
-*   **Proposed Changes**: `server_parameters` passes the five reserved variables from `runtime.dataset`, rejects a provider `.env` that sets them, and removes `FINNHUB_API_KEY`, `SIMFIN_API_KEY` and `REDDIT_*` from the child environment.
+*   **Proposed Changes**: `server_parameters` passes the five reserved variables from `runtime.dataset`, rejects a provider `.env` that sets them, and removes `FINNHUB_API_KEY`, `SEC_USER_AGENT` and `REDDIT_*` from the child environment.
 
 #### 28. `runtime/execution/examples.py` (Modify)
 
 *   **Type / Scope**: Entry point.
-*   **Proposed Changes**: Add `--dataset-id` and `--dataset-hash`.
+*   **Proposed Changes**: Add `--dataset-id`, `--dataset-hash` and `--dataset-root`.
 
 #### 29. `main.py` (Modify)
 
 *   **Type / Scope**: Batch entry point.
-*   **Proposed Changes**: `main(argv: Sequence[str] | None = None) -> int` takes `--dataset-id`, `--dataset-hash` and `--output-root`, verifies the manifest hash, and reads tickers and study dates from the manifest. It refuses an output root holding runs of another dataset ID or hash. Each ticker runs in
-    `<output-root>/<ticker-key>/`, which holds a `ticker_key.json` marker. A date that raises `RunExecutionError` is retried up to two times, then the ticker stops and is reported as incomplete. On restart, the scan reads each run's recorded dataset fields and status and continues after the latest consecutive
+*   **Proposed Changes**: `main(argv: Sequence[str] | None = None) -> int` takes `--dataset-id`, `--dataset-hash`, `--dataset-root` and `--output-root`, verifies the manifest hash, and reads tickers and study dates from the manifest. It refuses an output root holding runs of another dataset ID or hash. Each ticker runs in
+    `<output-root>/<ticker-key>/`, which holds a `ticker_key.json` marker. A date that raises `RunExecutionError` or fails initialization is retried up to two times, then the ticker stops and is reported as incomplete. On restart, the scan reads each run's recorded dataset fields and status and continues after the latest consecutive
     `SUCCEEDED` date. A run left in a non-terminal state counts as failed. The exit code is 0 only when every chain is complete, and 1 otherwise.
 
-#### 30. `tests/isolation_helpers.py`, `tests/test_run_store.py`, `tests/test_run_lifecycle.py`, `tests/test_run_integration.py`, `tests/test_long_term_memory.py`, `tests/test_model_configuration.py`, `tests/test_pr_review.py`, `tests/test_provider_isolation.py` (Modify)
+#### 30. `tests/isolation_helpers.py`, `tests/test_run_store.py`, `tests/test_run_lifecycle.py`, `tests/test_run_integration.py`, `tests/test_long_term_memory.py`, `tests/test_model_configuration.py`, `tests/test_pr_review.py`, `tests/test_provider_isolation.py` (Modify); `tests/test_study_dataset.py` (Create)
 
 *   **Type / Scope**: Unit tests and helpers.
 *   **Proposed Changes**: One shared fixture writes a minimal frozen dataset and builds a `DatasetBinding`, and every `RunConfig` uses it. AT-05 (a changed file or a wrong expected hash fails; a miss is logged with its reason), AT-06 (recorded fields and `misses.json`), AT-09 (a new run on a purged
@@ -1084,32 +1097,33 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 
 ### PR 8: Fundamentals serving
 
-#### 33. `mcp-servers/simfin-fundamentals-data-server/main.py`, `mcp-servers/simfin-fundamentals-data-server/services/balance_sheet_service.py`, `mcp-servers/simfin-fundamentals-data-server/services/cashflow_service.py`, `mcp-servers/simfin-fundamentals-data-server/services/income_service.py`, `mcp-servers/finnhub-fundamentals-data-server/main.py`, `mcp-servers/finnhub-fundamentals-data-server/services/insider_transactions_service.py`, `mcp-servers/finnhub-fundamentals-data-server/services/insider_sentiment_service.py` (Modify)
+#### 33. `mcp-servers/edgar-fundamentals-data-server/main.py`, `mcp-servers/edgar-fundamentals-data-server/services/statements_service.py`, `mcp-servers/finnhub-fundamentals-data-server/main.py`, `mcp-servers/finnhub-fundamentals-data-server/services/insider_transactions_service.py`, `mcp-servers/finnhub-fundamentals-data-server/services/insider_sentiment_service.py` (Modify)
 
 *   **Type / Scope**: MCP servers.
-*   **Proposed Changes**: Tools call `serve` as the tool table states, and the two insider tool descriptions are updated.
+*   **Proposed Changes**: Tools call `serve` as the tool table states, and the two insider tool descriptions are updated. The EDGAR server's three tools serve the `edgar_*` records instead of fetching live.
+
 
 #### 34. `agents/analysts/fundamentals_analyst/agent.py` (Modify)
 
 *   **Type / Scope**: Agent.
-*   **Proposed Changes**: Start the Finnhub fundamentals provider with `env_file=False`.
+*   **Proposed Changes**: Start the EDGAR and Finnhub fundamentals providers with `env_file=False`.
 
 #### 35. `tests/test_time_cut_sources.py`, `tests/test_provider_isolation.py`, `tests/test_pr_review.py` (Modify)
 
 *   **Type / Scope**: Unit tests.
-*   **Proposed Changes**: Add rows for the three SimFin tools and both insider tools (AT-02, AT-03, AT-05). Remove the insider case of `test_finnhub_and_duckduckgo_fresh_then_cached_do_not_share_runs` and the insider live-fetch cases at `tests/test_pr_review.py:100-136`.
+*   **Proposed Changes**: Add rows for the three statement tools and both insider tools (AT-02, AT-03, AT-05). Remove the insider case of `test_finnhub_and_duckduckgo_fresh_then_cached_do_not_share_runs` and the insider live-fetch cases at `tests/test_pr_review.py:100-136`.
 
-### PR 9: News and Reddit serving, DuckDuckGo removal
+### PR 9: News and Reddit serving
 
 #### 36. `mcp-servers/finnhub-news-data-server/main.py`, `mcp-servers/finnhub-news-data-server/services/finnhub_news_service.py` (Modify)
 
 *   **Type / Scope**: MCP server.
 *   **Proposed Changes**: The tool calls `serve`: 7-day window, newest first, cap 50.
 
-#### 37. `mcp-servers/gdelt-news-data-server/main.py`, `mcp-servers/gdelt-news-data-server/models/__init__.py`, `mcp-servers/gdelt-news-data-server/models/gdelt_news_models.py` (Create); `mcp-servers/gdelt-news-data-server/services/gdelt_news_service.py`, `mcp-servers/gdelt-news-data-server/pyproject.toml` (Modify)
+#### 37. `mcp-servers/gdelt-news-data-server/main.py`, `mcp-servers/gdelt-news-data-server/services/gdelt_news_service.py` (Modify)
 
 *   **Type / Scope**: MCP server.
-*   **Proposed Changes**: Tool `get_gdelt_news(query, start_date, end_date)`. Search terms are tokenised with `[a-z0-9]+(?:[&.'-][a-z0-9]+)*` after lower-casing, then stop words are removed. Pool terms per ticker are the lower-cased words of its capture query, so "Meta Platforms" gives `meta` and `platforms`. The score is the count of distinct
+*   **Proposed Changes**: `get_gdelt_news` serves the frozen copy instead of searching live. Search terms are tokenised with `[a-z0-9]+(?:[&.'-][a-z0-9]+)*` after lower-casing, then stop words are removed. Pool terms per ticker are the lower-cased words of its capture query, so "Meta Platforms" gives `meta` and `platforms`. The score is the count of distinct
     matched words, plus 1 when a search word is a pool term and the article is in the ticker pool. For example, the search "Tesla recall" on the headline "Tesla issues recall" scores 3. Results rank by score, then newest, then `id`.
 
 #### 38. `mcp-servers/reddit-news-data-server/main.py`, `mcp-servers/reddit-news-data-server/services/reddit_news_service.py` (Modify)
@@ -1117,28 +1131,23 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 *   **Type / Scope**: MCP server.
 *   **Proposed Changes**: `get_reddit_sentiment` calls `serve` and returns the JSON in Data contracts. Remove the `get_reddit_news` tool and delete `RedditNewsService.get_news`.
 
-#### 39. `runtime/providers/mcp.py` (Modify)
-
-*   **Type / Scope**: Python module.
-*   **Proposed Changes**: Replace `duckduckgo-news-data-server` with `gdelt-news-data-server` in `PROVIDERS`.
-
-#### 40. `agents/analysts/news_analyst/agent.py`, `agents/analysts/news_analyst/prompt.txt`, `agents/analysts/social_media/agent.py`, `agents/analysts/social_media/prompt.txt` (Modify)
+#### 39. `agents/analysts/news_analyst/agent.py`, `agents/analysts/social_media/agent.py`, `agents/analysts/social_media/prompt.txt` (Modify)
 
 *   **Type / Scope**: Agents.
-*   **Proposed Changes**: Start GDELT, set `env_file=False` for the Finnhub news and Reddit providers, and replace the provider name in the news prompt. In the social prompt, replace the sentence "Engagement counts are observed at retrieval time, and any sentiment ratios must come from the returned sample."
+*   **Proposed Changes**: Set `env_file=False` for the Finnhub news and Reddit providers. In the social prompt, replace the sentence "Engagement counts are observed at retrieval time, and any sentiment ratios must come from the returned sample."
     with exactly "Any sentiment ratios must come from the returned sample."
 
-#### 41. `mcp-servers/duckduckgo-news-data-server/` (Delete); `pyproject.toml`, `uv.lock`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `mcp-servers/reddit-news-data-server/README.md` (Modify)
+#### 40. `mcp-servers/reddit-news-data-server/README.md` (Modify)
 
-*   **Type / Scope**: Package, build configuration and documentation.
-*   **Proposed Changes**: Remove the DuckDuckGo server and workspace member. Replace the remaining DuckDuckGo references, the forward notes from PR 1, the standalone example, and the
+*   **Type / Scope**: Documentation.
+*   **Proposed Changes**: Replace the forward notes from PR 1 and the
     Reddit README's `get_reddit_news` description, dates, engagement, post limit and runtime key text.
 
-#### 42. `tests/test_time_cut_sources.py`, `tests/test_provider_isolation.py`, `tests/test_social_sentiment.py`, `tests/test_regressions.py` (Modify)
+#### 41. `tests/test_time_cut_sources.py`, `tests/test_provider_isolation.py`, `tests/test_social_sentiment.py`, `tests/test_regressions.py` (Modify)
 
 *   **Type / Scope**: Unit tests.
 *   **Proposed Changes**: Add rows for Finnhub news, GDELT and Reddit sentiment (AT-02, AT-03). These three tools also request a start before the lookback (AT-05). Add GDELT match, `no_usable_terms` and `no_term_overlap` cases. Remove the rest of
-    `test_finnhub_and_duckduckgo_fresh_then_cached_do_not_share_runs` and `RedditTests`. Update `test_news_and_sentiment_have_disjoint_providers_and_tools` to expect the GDELT provider and `env_file=False`, and rewrite the sentiment tests to use a frozen copy. Check that output has no engagement fields (AT-07).
+    `test_finnhub_and_gdelt_fresh_then_cached_do_not_share_runs` and `RedditTests`. Update `test_news_and_sentiment_have_disjoint_providers_and_tools` to expect `env_file=False`, and rewrite the sentiment tests to use a frozen copy. Check that output has no engagement fields (AT-07).
 
 ### Acceptance criteria (spec 006)
 

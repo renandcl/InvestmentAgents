@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from isolation_helpers import study_options
 from test_run_store import publish
 
 from runtime.core.context import MemoryMode, RunConfig
@@ -35,7 +36,14 @@ class ReportingAgent:
 
 
 def crash_gap_worker(root, queue, ready, release):
-    runtime = create_run(RunConfig("AAPL", "2026-01-01", output_root=Path(root)))
+    runtime = create_run(
+        RunConfig(
+            "AAPL",
+            "2026-01-01",
+            output_root=Path(root),
+            **study_options("AAPL", "2026-01-01"),
+        )
+    )
     queue.put(runtime.context)
 
     def interrupted_export(context, snapshot):
@@ -58,7 +66,12 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
     def runtime(self, **kwargs):
         kwargs.setdefault("memory_mode", MemoryMode.OFF)
         return create_run(
-            RunConfig("AAPL", "2026-01-01", output_root=Path(self.tmp.name), **kwargs)
+            RunConfig(
+                "AAPL",
+                "2026-01-01",
+                output_root=Path(self.tmp.name),
+                **(study_options("AAPL", "2026-01-01") | kwargs),
+            )
         )
 
     async def test_repeat_and_interleaved_runs_export_independent_artifacts(self):

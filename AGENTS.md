@@ -6,7 +6,7 @@ Multi-agent investment analysis system built on **Strands Agents**. Given a tick
 
 ```bash
 uv sync --all-packages          # install root + all mcp-servers workspace packages
-uv run --env-file .env main.py  # batch run: assets × dates configured in main.py:main()
+uv run --env-file .env main.py --dataset-id ID --dataset-hash SHA256 --output-root data/runs/<architecture>  # one chain per manifest ticker
 uv run python -B -m unittest discover -s tests -v  # offline acceptance
 uv run pre-commit run --all-files  # Ruff/import sorting, Black, secret/file checks
 ```
@@ -14,7 +14,7 @@ uv run pre-commit run --all-files  # Ruff/import sorting, Black, secret/file che
 - Always run commands from the **repo root**. Imports are absolute. Runtime roots resolve from the repository; each run writes under `data/runs/<uuid>/` by default, with no parent CWD/environment switching.
 - No code calls `load_dotenv`. Root `.env` values reach the process only through `uv run --env-file .env` or the shell. MCP servers that need keys get their own `--env-file mcp-servers/<server>/.env` from the agent that spawns them.
 - Tests use unittest, temporary directories, offline models/providers and owned subprocesses. Never call live models/providers to replace acceptance tests.
-- Each agent/memory `__main__` uses `runtime.execution.examples.run_example` to allocate a fresh managed run. Example: `uv run --env-file .env python -m agents.traders.trader.agent --ticker AAPL --date 2025-08-01 --memory-mode OFF`.
+- Each agent/memory `__main__` uses `runtime.execution.examples.run_example` to allocate a fresh managed run. Example: `uv run --env-file .env python -m agents.traders.trader.agent --ticker AAPL --date 2026-01-09 --memory-mode OFF --dataset-id ID --dataset-hash SHA256`.
 
 ## Development rules
 
@@ -30,7 +30,7 @@ uv run pre-commit run --all-files  # Ruff/import sorting, Black, secret/file che
 - Batch and standalone entry points configure logging through `runtime.core.logging.configure_logging`, defaulting to INFO. Set `INVESTMENT_LOG_LEVEL=DEBUG` for diagnostics. Agent imports must not configure logging or change logger levels.
 - Every agent defaults to an OpenAI-compatible endpoint at `http://localhost:11434/v1` (Ollama) with model `qwen3:8b`. You can override this for each group with `{ANALYSTS,RESEARCHERS,TRADERS,RISK_MANAGERS,INVESTMENT_MANAGER}_{BASE_URL,API_KEY,MODEL_ID}` (see `.env.example`).
 - Memory defaults to PERSISTENT: each owned Mem0 worker has private Chroma/history/vendor stores and run/agent filters, seeded only from hash-committed successful PERSISTENT runs for the same agent/ticker in the same output root, with an earlier analysis date and completion before this run was created. Memories carry their analysis date; seeds keep only the last 365 days, and retrieval reranks 100 nearest candidates by recency (90-day half-life) and returns the best `n_matches` (default 2, at most 10) (spec 005 PM-007/PM-008). RUN_ONLY keeps memory within one run; OFF performs no vendor initialization. Its existing Ollama settings (`qwen3:8b`, `qwen3-embedding:0.6b`, 1024 dims) do not use agent-group environment overrides. Memory requests default to a 600-second deadline; configure `RunConfig.memory_request_timeout` or the example `--memory-request-timeout` for slower hosts. Deadline expiry remains fatal and aborts only the owned worker. Never import Mem0 in the parent or switch a parent MEM0_DIR.
-- Some MCP servers need API keys (`FINNHUB_API_KEY`, `REDDIT_CLIENT_ID/SECRET/USERNAME`, `SIMFIN_API_KEY`). Some also need data downloaded beforehand with `mcp-servers/<server>/data/download_data.py`.
+- Some MCP servers need API keys (`FINNHUB_API_KEY`, `REDDIT_CLIENT_ID/SECRET/USERNAME`) and EDGAR needs a contact `SEC_USER_AGENT`. Some also need data downloaded beforehand with `mcp-servers/<server>/data/download_data.py`.
 
 ## Architecture
 
@@ -76,15 +76,15 @@ Agents coordinate through their bound transactional `RunStore`:
 Each MCP server is a uv workspace member built on FastMCP with a `models/` (pydantic params) + `services/` layout, and is started over stdio by the agents through `uv run [--env-file ...] mcp-servers/<name>/main.py`:
 
 - market_analyst → `yfin-market-data-server`, `stockstats-market-data-server`
-- fundamentals_analyst → `simfin-fundamentals-data-server`, `finnhub-fundamentals-data-server`
-- news_analyst → `finnhub-news-data-server`, `duckduckgo-news-data-server`
+- fundamentals_analyst → `edgar-fundamentals-data-server`, `finnhub-fundamentals-data-server`
+- news_analyst → `finnhub-news-data-server`, `gdelt-news-data-server`
 - social_media_analyst → `reddit-news-data-server` (only `get_reddit_sentiment`)
 - `mem0-server` is unused and rejects startup.
 
-Register cleanup before acquisition; close only owned handles in reverse order, including partial starts/cancellation. MCP children get validated INVESTMENT_RUN_ID/INVESTMENT_CACHE_ROOT through their explicit environment. Use hashed cache keys and atomic replacement with bounded Windows read/write retries. SimFin CSV inputs remain read-only. Never route run state through parent globals.
+Register cleanup before acquisition; close only owned handles in reverse order, including partial starts/cancellation. MCP children get validated INVESTMENT_RUN_ID/INVESTMENT_CACHE_ROOT through their explicit environment. Use hashed cache keys and atomic replacement with bounded Windows read/write retries. Never route run state through parent globals.
 
 ### Study dataset (spec 006, in delivery)
 
-[Spec 006](specs/006-time-cut-dataset/spec.md) and its [design](docs/designs/time-cut-dataset.md) are delivered through stacked PRs, and the code changes as each lands. `utils.extract_dataset capture` stores raw vendor responses once, and `build` writes frozen copies under `data/datasets/<dataset-id>/`. Study runs then read only those copies through the reserved `INVESTMENT_DATASET_DIR`, `INVESTMENT_DATASET_HASH`, `INVESTMENT_COPY_KEY`, `INVESTMENT_TICKER` and `INVESTMENT_CUTOFF` variables. From PR 6, `main.py` and the standalone examples require `--dataset-id` and `--dataset-hash`. From PR 9, GDELT replaces DuckDuckGo for the news analyst.
+[Spec 006](specs/006-time-cut-dataset/spec.md) and its [design](docs/designs/time-cut-dataset.md) are delivered through stacked PRs, and the code changes as each lands. `utils.extract_dataset capture` stores raw vendor responses once, and `build` writes frozen copies under `data/datasets/<dataset-id>/`. Study runs then read only those copies through the reserved `INVESTMENT_DATASET_DIR`, `INVESTMENT_DATASET_HASH`, `INVESTMENT_COPY_KEY`, `INVESTMENT_TICKER` and `INVESTMENT_CUTOFF` variables. `main.py` and the standalone examples require `--dataset-id` and `--dataset-hash`; `create_run` binds the (ticker, date) copy before allocating storage, records the dataset and cutoff, and commits `misses.json`. `main.py` runs each manifest ticker in `<output-root>/<ticker-key>/`, retries a failing date twice, then stops that chain, and resumes after the last consecutive succeeded date.
 
 Reddit maintenance: `utils.purge_reddit` preserves legacy data. Finished runs are eligible by default; explicitly name a confirmed-stopped run with `--abandoned-run <run_id>` after a hard kill. Cleanup does not authorize resume or change run status.

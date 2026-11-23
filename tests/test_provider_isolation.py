@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 
 import pandas as pd
 import yfinance
-from isolation_helpers import new_runtime
+from isolation_helpers import new_runtime, study_options
 
 from runtime.core.context import REPO_ROOT, RunConfig
 from runtime.core.errors import (
@@ -129,31 +129,40 @@ class CacheTests(unittest.TestCase):
             list(self.cache.context.root.iterdir()), [self.cache.path(key)]
         )
 
-    def test_child_environment_preserves_parent_and_env_file_credentials(self):
+    def test_child_environment_drops_parent_vendor_keys_and_binds_the_copy(self):
         provider = "finnhub-news-data-server"
         root = Path(self.tmp.name) / "repository"
         server = root / "mcp-servers" / provider
         server.mkdir(parents=True)
         env_file = server / ".env"
-        env_file.write_text(
-            "FINNHUB_API_KEY=fixture-token\n",  # pragma: allowlist secret
-            encoding="utf-8",
-        )
-        before = dict(os.environ)
-        with patch("runtime.providers.mcp.REPO_ROOT", root):
+        env_file.write_text("UNRELATED=1\n", encoding="utf-8")
+        parent = {
+            "FINNHUB_API_KEY": "parent-token",  # pragma: allowlist secret
+            "SEC_USER_AGENT": "parent agent",
+            "REDDIT_CLIENT_SECRET": "parent-secret",  # pragma: allowlist secret
+        }
+        with (
+            patch("runtime.providers.mcp.REPO_ROOT", root),
+            patch.dict(os.environ, parent),
+        ):
+            before = dict(os.environ)
             params = server_parameters(self.runtime, provider, env_file=True)
             self.assertIn(str(env_file), params.args)
+            self.assertFalse(set(parent) & set(params.env))
             self.assertEqual(
                 params.env["INVESTMENT_RUN_ID"], self.runtime.context.run_id
             )
             self.assertEqual(
                 params.env["INVESTMENT_CACHE_ROOT"], str(self.cache.context.root)
             )
+            for key, value in self.runtime.dataset.environment().items():
+                self.assertEqual(params.env[key], value)
             self.assertEqual(params.cwd, str(root))
-            env_file.write_text("INVESTMENT_RUN_ID=foreign\n", encoding="utf-8")
-            with self.assertRaises(RunContextMismatch):
-                server_parameters(self.runtime, provider, env_file=True)
-        self.assertEqual(dict(os.environ), before)
+            for line in ("INVESTMENT_RUN_ID=foreign\n", "INVESTMENT_COPY_KEY=x\n"):
+                env_file.write_text(line, encoding="utf-8")
+                with self.assertRaises(RunContextMismatch):
+                    server_parameters(self.runtime, provider, env_file=True)
+            self.assertEqual(dict(os.environ), before)
 
     def test_missing_and_mismatched_child_context_rejected(self):
         with patch.dict(
@@ -193,7 +202,7 @@ class CacheTests(unittest.TestCase):
         with self.assertRaises(UnsupportedExecutionMode):
             runpy.run_path(str(REPO_ROOT / "utils" / "report.py"), run_name="__main__")
 
-    def test_finnhub_and_duckduckgo_fresh_then_cached_do_not_share_runs(self):
+    def test_finnhub_and_gdelt_fresh_then_cached_do_not_share_runs(self):
         for provider, file, cls, method, fetch in (
             (
                 "finnhub-news-data-server",
@@ -237,36 +246,25 @@ class CacheTests(unittest.TestCase):
                 getattr(service, method)("../../ticker", "2025-08-01", 30)
             # Each run fetched once even with identical arguments.
             self.assertEqual(getattr(factory.return_value, fetch).call_count, 2)
-        provider = "duckduckgo-news-data-server"
+        provider = "gdelt-news-data-server"
         namespace = runpy.run_path(
             str(
                 REPO_ROOT
                 / "mcp-servers"
                 / provider
                 / "services"
-                / "duckduckgo_news_service.py"
+                / "gdelt_news_service.py"
             )
         )
-        service = namespace["DuckDuckGoNewsService"](
+        service = namespace["GdeltNewsService"](
             cache=RunCache.for_run(self.runtime, provider)
         )
-        client = Mock()
-        client.news.return_value = []
-        with patch.dict(
-            service.get_news.__globals__,
-            {
-                "DDGS": Mock(
-                    return_value=Mock(
-                        __enter__=Mock(return_value=client),
-                        __exit__=Mock(return_value=False),
-                    )
-                )
-            },
-        ):
-            first = service.get_news("../../query", "2025-08-01", 30)
-            cached = service.get_news("../../query", "2025-08-01", 30)
+        search = Mock(return_value=[])
+        with patch.dict(service.get_news.__globals__, {"search": search}):
+            first = service.get_news("../../query", "2025-07-02", "2025-08-01")
+            cached = service.get_news("../../query", "2025-07-02", "2025-08-01")
         self.assertEqual(first, cached)
-        client.news.assert_called_once()
+        search.assert_called_once()
 
     def test_yfinance_cookie_timezone_and_isin_roots_are_private(self):
         cache = RunCache.for_run(self.runtime, "yfin-market-data-server")
@@ -392,7 +390,9 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
         with TemporaryDirectory() as tmp:
             other_runtime = new_runtime(Path(tmp))
             failing_runtime = create_run(
-                RunConfig("AAPL", "2025-08-01", output_root=Path(tmp))
+                RunConfig(
+                    "AAPL", "2025-08-01", output_root=Path(tmp), **study_options()
+                )
             )
             other, first, partial = Mock(), Mock(), Mock()
             partial.start.side_effect = RuntimeError("Partial second start")

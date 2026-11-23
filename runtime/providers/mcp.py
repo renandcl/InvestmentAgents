@@ -20,14 +20,14 @@ PROVIDERS = frozenset(
     {
         "yfin-market-data-server",
         "stockstats-market-data-server",
-        "simfin-fundamentals-data-server",
+        "edgar-fundamentals-data-server",
         "finnhub-fundamentals-data-server",
         "finnhub-news-data-server",
         "reddit-news-data-server",
-        "duckduckgo-news-data-server",
+        "gdelt-news-data-server",
     }
 )
-RESERVED = ("INVESTMENT_RUN_ID", "INVESTMENT_CACHE_ROOT")
+VENDOR_KEYS = ("FINNHUB_API_KEY", "SEC_USER_AGENT")
 
 
 def server_parameters(
@@ -40,18 +40,23 @@ def server_parameters(
     expected = {
         "INVESTMENT_RUN_ID": runtime.context.run_id,
         "INVESTMENT_CACHE_ROOT": str(root),
+        **runtime.dataset.environment(),
     }
     server = REPO_ROOT / "mcp-servers" / provider
     args = ["run"]
     if env_file:
         path = server / ".env"
         values = dotenv_values(path, interpolate=False) if path.exists() else {}
-        if any(key in values and values[key] != expected[key] for key in RESERVED):
+        if any(key in values for key in expected):
             raise RunContextMismatch(
                 "Provider env file conflicts with host run context"
             )
         args.extend(["--env-file", str(path)])
-    environment = dict(os.environ)
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in VENDOR_KEYS and not key.startswith("REDDIT_")
+    }
     environment.update(expected)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     environment["PYTHONPATH"] = str(REPO_ROOT) + (

@@ -83,6 +83,16 @@ def atomic_write(context: ArtifactContext, name: str, data: bytes) -> Path:
     return path
 
 
+def collect_misses(context: RunContext) -> dict[str, Any]:
+    """Merge each provider's miss log into one run-level record."""
+    misses = []
+    cache = context.path("cache")
+    for log in sorted(cache.glob("*/misses.jsonl")) if cache.is_dir() else ():
+        for line in log.read_text(encoding="utf-8").splitlines():
+            misses.append({"provider": log.parent.name, **json.loads(line)})
+    return {"version": 1, "misses": misses}
+
+
 def export_final(context: RunContext, snapshot: StateSnapshot) -> list[ArtifactRecord]:
     # Files precede the database commit and must never predict its outcome.
     values = dict(snapshot.values)
@@ -96,6 +106,7 @@ def export_final(context: RunContext, snapshot: StateSnapshot) -> list[ArtifactR
             json.dumps(values, ensure_ascii=False, indent=2) + "\n",
         ),
         ("report", "report.md", render_report(values)),
+        ("misses", "misses.json", json.dumps(collect_misses(context), indent=2) + "\n"),
     )
     artifacts = []
     for kind, name, text in documents:

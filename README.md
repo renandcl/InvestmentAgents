@@ -8,7 +8,7 @@ This project implements a multi-agent system for investment analysis. It orchest
 - **Automated Workflow**: Runs a complete investment decision from data gathering to final decision.
 - **Report Generation**: Generates detailed Markdown reports for each analysis session.
 - **Independent runs**: Each analysis has its own state, sessions, caches and report.
-- **Model Context Protocol (MCP) Integration**: Leverages MCP servers for data retrieval from various sources (e.g., Finnhub, SimFin).
+- **Model Context Protocol (MCP) Integration**: Leverages MCP servers for data retrieval from various sources (e.g., Finnhub, SEC EDGAR).
 
 ## Architecture
 
@@ -90,7 +90,7 @@ uv run pre-commit run --all-files
 
 Review major-version changes and update the minimum versions in each affected
 `pyproject.toml` after validating compatibility. Keep explicit upper bounds when
-required by a service; DuckDuckGo news currently stays on `ddgs` 9.x.
+required by a service.
 The pre-commit runner stays on 4.5.x for compatibility with Git 2.25 in the
 WSL environment; newer runner versions require a newer Git for full-repo scans.
 
@@ -111,29 +111,22 @@ Pass `memory_mode="RUN_ONLY"` for one-run memory or `memory_mode="OFF"` to disab
 
 ### Data Preparation
 
-Some MCP servers require pre-downloading data before they can be used. You may need to run `download_data.py` scripts located in the `data/` subdirectory of specific MCP servers (e.g., `simfin-fundamentals-data-server`, `finnhub-news-data-server`, `finnhub-fundamentals-data-server`).
+Some MCP servers require pre-downloading data before they can be used. You may need to run `download_data.py` scripts located in the `data/` subdirectory of specific MCP servers (e.g., `finnhub-news-data-server`, `finnhub-fundamentals-data-server`).
 
 ## Usage
 
 ### Running the Analysis
 
-The main entry point is `main.py`. You can configure the assets, date range, and frequency directly in the `main()` function within `main.py`.
+The main entry point is `main.py`. It runs every ticker and study date of a frozen
+dataset built by `utils.extract_dataset build`, which prints the dataset hash:
 
-1.  Open `main.py` and modify the configuration section:
-    ```python
-    def main():
-        # Configuration
-        assets = ["AAPL"] # Add more assets as needed
-        start_date = "2025-07-01"
-        end_date = "2025-08-01"
-        period_type = "weekly" # Options: "weekly", "biweekly", "monthly"
-        # ...
-    ```
+```bash
+uv run --env-file .env main.py --dataset-id study-1 --dataset-hash <sha256> --output-root data/runs/<architecture>
+```
 
-2.  Run the analysis using `uv`:
-    ```bash
-    uv run --env-file .env main.py
-    ```
+Each ticker runs its dates in order under `<output-root>/<ticker-key>/`. A date that
+fails three times stops that ticker. Running the same command again resumes after the
+last succeeded date. The command exits 1 when any ticker is incomplete.
 
 ### Output
 
@@ -168,10 +161,9 @@ investment advice. Dependencies and the default models (`qwen3:8b`,
 `qwen3-embedding`) are permissively licensed. A hosted provider set through
 `*_BASE_URL` brings its own terms.
 
-The data sources are the real limit. Yahoo Finance (`yfinance`), the Finnhub and
-SimFin free tiers, Reddit's Data API and DuckDuckGo (`ddgs`, unofficial) are for
-personal, non-commercial use. [Spec 006](specs/006-time-cut-dataset/spec.md) replaces
-DuckDuckGo with GDELT as its PRs land. Don't redistribute their data or publish run
+The data sources are the real limit. Yahoo Finance (`yfinance`), the Finnhub
+free tier and Reddit's Data API are for personal, non-commercial use. SEC EDGAR and
+GDELT are free public sources; GDELT asks to be cited. Don't redistribute their data or publish run
 directories, and get licensed feeds before any commercial use. Set
 `REDDIT_USERNAME` for the user agent Reddit requires.
 

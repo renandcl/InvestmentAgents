@@ -7,7 +7,7 @@ import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from runtime.core.context import MemoryMode, RunConfig
+from runtime.core.context import REPO_ROOT, MemoryMode, RunConfig
 from runtime.core.logging import configure_logging
 from runtime.execution.lifecycle import create_run
 
@@ -23,6 +23,11 @@ def run_example(agent_factory: AgentFactory, required_report_key: str) -> RunRes
         "--memory-mode", choices=list(MemoryMode), default=MemoryMode.PERSISTENT
     )
     parser.add_argument("--output-root", type=Path)
+    parser.add_argument("--dataset-id", required=True)
+    parser.add_argument("--dataset-hash", required=True)
+    parser.add_argument(
+        "--dataset-root", type=Path, default=REPO_ROOT / "data" / "datasets"
+    )
     parser.add_argument("--memory-request-timeout", type=float, default=600.0)
     parser.add_argument("--message", default="Provide the analysis.")
     args = parser.parse_args()
@@ -34,6 +39,9 @@ def run_example(agent_factory: AgentFactory, required_report_key: str) -> RunRes
             args.date,
             memory_mode=args.memory_mode,
             memory_request_timeout=args.memory_request_timeout,
+            dataset_id=args.dataset_id,
+            dataset_hash=args.dataset_hash,
+            dataset_root=args.dataset_root,
             **options,
         )
     )
