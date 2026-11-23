@@ -112,6 +112,12 @@ class TimeCutSourceTests(unittest.TestCase):
             ("indicator on D", indicators, ("AAPL", "close_10_ema", DAY, 5), None),
             ("indicator later", indicators, ("AAPL", "rsi", "2030-01-01", 5), None),
             (
+                "indicator weekend only",
+                indicators,
+                ("AAPL", "rsi", "2026-01-04", 1),
+                "no_records",
+            ),
+            (
                 "indicator other ticker",
                 indicators,
                 ("MSFT", "rsi", LAST, 5),

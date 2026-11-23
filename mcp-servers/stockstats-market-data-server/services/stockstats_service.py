@@ -60,7 +60,8 @@ def serve(
         ),
         key=lambda record: record.id,
     )
-    if not bars:
+    earliest = day - timedelta(days=look_back_days)
+    if not bars or date.fromisoformat(bars[-1].id) < earliest:
         return copy.miss(TOOL, arguments, "no_records")
     frame = pd.DataFrame(
         [
@@ -69,7 +70,6 @@ def serve(
         ]
     )
     values = wrap(frame)[indicator].to_dict()
-    earliest = day - timedelta(days=look_back_days)
     days = (earliest + timedelta(days=offset) for offset in range(look_back_days + 1))
     lines = [f"{d}: {values.get(d.isoformat(), NOT_TRADING)}" for d in days]
     return "\n".join(
