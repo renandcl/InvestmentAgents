@@ -198,56 +198,6 @@ class CacheTests(unittest.TestCase):
         with self.assertRaises(UnsupportedExecutionMode):
             runpy.run_path(str(REPO_ROOT / "utils" / "report.py"), run_name="__main__")
 
-    def test_finnhub_and_gdelt_fresh_then_cached_do_not_share_runs(self):
-        for provider, file, cls, method, fetch in (
-            (
-                "finnhub-news-data-server",
-                "finnhub_news_service.py",
-                "FinnhubNewsService",
-                "get_news",
-                "company_news",
-            ),
-        ):
-            module = runpy.run_path(
-                str(REPO_ROOT / "mcp-servers" / provider / "services" / file)
-            )
-            constructor = module[cls]
-            with patch.object(
-                constructor.__init__.__globals__["finnhub"],
-                "Client",
-                return_value=Mock(),
-            ) as factory:
-                a = constructor(cache=RunCache.for_run(self.runtime, provider))
-                other = new_runtime(Path(self.tmp.name))
-                b = constructor(cache=RunCache.for_run(other, provider))
-            for service in (a, b):
-                getattr(service.client, fetch).return_value = (
-                    [] if fetch == "company_news" else {"data": []}
-                )
-                getattr(service, method)("../../ticker", "2025-08-01", 30)
-                getattr(service, method)("../../ticker", "2025-08-01", 30)
-            # Each run fetched once even with identical arguments.
-            self.assertEqual(getattr(factory.return_value, fetch).call_count, 2)
-        provider = "gdelt-news-data-server"
-        namespace = runpy.run_path(
-            str(
-                REPO_ROOT
-                / "mcp-servers"
-                / provider
-                / "services"
-                / "gdelt_news_service.py"
-            )
-        )
-        service = namespace["GdeltNewsService"](
-            cache=RunCache.for_run(self.runtime, provider)
-        )
-        search = Mock(return_value=[])
-        with patch.dict(service.get_news.__globals__, {"search": search}):
-            first = service.get_news("../../query", "2025-07-02", "2025-08-01")
-            cached = service.get_news("../../query", "2025-07-02", "2025-08-01")
-        self.assertEqual(first, cached)
-        search.assert_called_once()
-
 
 class MCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_stdio_children_use_only_their_own_cache_and_close(self):

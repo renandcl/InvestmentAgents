@@ -6,21 +6,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import finnhub
-from dateutil.relativedelta import relativedelta
 
-from runtime.providers.cache import service_cache
 from runtime.providers.capture import fetch_windows, read_windows, window_coverage
 from runtime.providers.timecut import (
     NEW_YORK,
     Record,
+    clamp,
     last_admitted_date,
     parse_instant,
 )
 
 if TYPE_CHECKING:
-    from runtime.providers.cache import RunCache
+    from runtime.providers.dataset import FrozenCopy
 
-FINNHUB_API_KEY = os.getenv("FINNHUB_API_KEY")
 SOURCE = "finnhub_news"
 LOOKBACK_DAYS = 7
 NEWS_PAGE_MAX: int | None = None
@@ -79,65 +77,33 @@ def coverage(request: dict[str, Any], raw: Path) -> dict[str, dict[str, Any]]:
     }
 
 
-class FinnhubNewsService:
-    def __init__(self, *, cache: RunCache | None = None) -> None:
-        self.cache = service_cache("finnhub-news-data-server", cache)
-        self.client = finnhub.Client(api_key=FINNHUB_API_KEY)
-
-    def get_news(
-        self,
-        ticker: str,
-        curr_date: str,
-        look_back_days: int,
-    ) -> str:
-        """
-        Retrieve news about a company within a time frame
-
-        Args
-            ticker (str): ticker for the company you are interested in
-            curr_date (str): Current date in yyyy-mm-dd format
-            look_back_days (int): how many days to look back
-        Returns
-            str: dataframe containing the news of the company in the time frame
-
-        """
-
-        start_date = datetime.strptime(curr_date, "%Y-%m-%d")
-        before = start_date - relativedelta(days=look_back_days)
-        before = before.strftime("%Y-%m-%d")
-
-        key = self.cache.key(
-            "news", {"ticker": ticker, "before": before, "current_date": curr_date}
-        )
-        json_data = self.cache.read_json(key)
-        if json_data is None:
-            json_data = {"data": self.client.company_news(ticker, before, curr_date)}
-
-            self.cache.write_json(key, json_data)
-
-        if len(json_data["data"]) == 0:
-            return "No news data available for this company."
-
-        combined_result = ""
-        for entry in json_data["data"]:
-            headline = entry.get("headline", "")
-            summary = entry.get("summary", "")
-            source = entry.get("source", "")
-            url = entry.get("url", "")
-            dt = entry.get("datetime", None)
-            date_str = (
-                datetime.fromtimestamp(dt, tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
-                if dt
-                else ""
-            )
-            combined_result += f"### {headline} ({date_str})\nSource: {source}\n{summary}\nURL: {url}\n\n"
-
-        return f"## {ticker} News, from {before} to {curr_date}:\n" + str(
-            combined_result
-        )
+TOOL = "get_finnhub_news"
+RECORD_CAP = 50
 
 
-if __name__ == "__main__":
-    finnhub_service = FinnhubNewsService()
-    data = finnhub_service.get_news("AAPL", "2025-08-05", 30)
-    print(data)
+def serve(copy: FrozenCopy, ticker: str, start_date: str, end_date: str) -> str:
+    """Company news first published from start_date through end_date, newest first."""
+    arguments = {"ticker": ticker, "start_date": start_date, "end_date": end_date}
+    if not copy.owns(ticker):
+        return copy.miss(TOOL, arguments, "other_ticker")
+    window = clamp(
+        date.fromisoformat(start_date),
+        date.fromisoformat(end_date),
+        copy.binding.cutoff,
+        LOOKBACK_DAYS,
+    )
+    if window.miss_reason in ("invalid_window", "after_cutoff"):
+        return copy.miss(TOOL, arguments, window.miss_reason)
+    if window.miss_reason:
+        copy.miss(TOOL, arguments, window.miss_reason)
+    articles = copy.window(SOURCE, window)[:RECORD_CAP]
+    if not articles:
+        return copy.miss(TOOL, arguments, "no_records")
+    entries = [
+        f"### {entry.get('headline', '')} ({record.public_at:%Y-%m-%d %H:%M} UTC)\n"
+        f"Source: {entry.get('source', '')}\n{entry.get('summary', '')}\n"
+        f"URL: {entry.get('url', '')}\n"
+        for record, entry in ((r, r.payload) for r in articles)
+    ]
+    heading = f"## {copy.binding.ticker} News, from {window.start} to {window.end}:"
+    return "\n".join([*window.notes, heading, *entries])

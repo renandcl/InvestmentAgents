@@ -45,6 +45,11 @@ def _midnight_after(day: date) -> datetime:
     return following.astimezone(timezone.utc)
 
 
+def start_of(day: date) -> datetime:
+    """Midnight New York time at the start of an inclusive date."""
+    return datetime.combine(day, time.min, NEW_YORK).astimezone(timezone.utc)
+
+
 def study_dates(start: date, end: date, trading_days: Sequence[date]) -> list[date]:
     """Return each Friday in range, or the last session before a closed Friday."""
     sessions = sorted(set(trading_days))

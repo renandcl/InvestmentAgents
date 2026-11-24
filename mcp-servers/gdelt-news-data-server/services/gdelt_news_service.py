@@ -3,23 +3,22 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
-from datetime import time as day_start
 from http.client import HTTPException
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from runtime.providers.cache import service_cache
 from runtime.providers.capture import slice_finished, write_slice
-from runtime.providers.timecut import NEW_YORK, Record, parse_instant
+from runtime.providers.timecut import NEW_YORK, Record, clamp, parse_instant
 from runtime.providers.universe import STUDY_COMPANIES
 
 if TYPE_CHECKING:
-    from runtime.providers.cache import RunCache
+    from runtime.providers.dataset import FrozenCopy
 
 SOURCE = "gdelt_news"
 API_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
@@ -28,8 +27,6 @@ MAX_RECORDS = 250
 PAUSE_SECONDS = 20
 TIMEOUT_SECONDS = 60
 RETRY_WAITS = (30, 60, 120, 240)
-TOOL_PAUSE_SECONDS = 5
-TOOL_RETRY_WAITS = (30, 60)
 TOOL_MAX_RESULTS = 50
 EXTRA_NAMES = {"GOOGL": ("Google",)}
 TICKER_QUERIES = {
@@ -167,45 +164,49 @@ def coverage(request: dict[str, Any], raw: Path) -> dict[str, dict[str, Any]]:
     }
 
 
-class GdeltNewsService:
-    def __init__(self, *, cache: RunCache | None = None) -> None:
-        self.cache = service_cache("gdelt-news-data-server", cache)
-
-    def get_news(self, query: str, start_date: str, end_date: str) -> str:
-        """Articles first seen from start_date through end_date, inclusive New York dates."""
-        key = self.cache.key(
-            "news", {"query": query, "start_date": start_date, "end_date": end_date}
-        )
-        cached = self.cache.read_json(key)
-        if cached is None:
-            start = datetime.combine(
-                date.fromisoformat(start_date), day_start(), NEW_YORK
-            )
-            end = datetime.combine(
-                date.fromisoformat(end_date) + timedelta(days=1), day_start(), NEW_YORK
-            )
-            articles = search(query, start, end, TOOL_PAUSE_SECONDS, TOOL_RETRY_WAITS)
-            if articles is None:
-                return "Error: GDELT did not respond; try again later."
-            cached = {"data": articles}
-            self.cache.write_json(key, cached)
-        return format_news(query, start_date, end_date, cached["data"])
+TOOL = "get_gdelt_news"
+TOKEN = re.compile(r"[a-z0-9]+(?:[&.'-][a-z0-9]+)*")
+STOP_WORDS = frozenset(
+    "a an and are as at be by for from in is it of on or that the to was were will with".split()
+)
 
 
-def format_news(
-    query: str, start_date: str, end_date: str, articles: list[dict[str, Any]]
-) -> str:
-    """Newest first, one entry per URL, at most 50."""
-    unique = {article["url"]: article for article in articles if article.get("url")}
-    newest = sorted(
-        unique.values(), key=lambda article: article.get("seendate", ""), reverse=True
-    )[:TOOL_MAX_RESULTS]
-    if not newest:
-        return "No news data available for this query."
-    entries = "".join(
-        f"### {article.get('title', '')}\n"
-        f"Source: {article.get('domain', '')} | Date: {article.get('seendate', '')}\n"
-        f"URL: {article['url']}\n\n"
-        for article in newest
+def terms(text: str) -> set[str]:
+    return set(TOKEN.findall(text.lower())) - STOP_WORDS
+
+
+def serve(copy: FrozenCopy, query: str, start_date: str, end_date: str) -> str:
+    """Rank the copy's articles by search-word overlap, then newest, at most 50."""
+    arguments = {"query": query, "start_date": start_date, "end_date": end_date}
+    window = clamp(
+        date.fromisoformat(start_date),
+        date.fromisoformat(end_date),
+        copy.binding.cutoff,
+        LOOKBACK_DAYS,
     )
-    return f"## {query} GDELT News, from {start_date} to {end_date}:\n\n" + entries
+    if window.miss_reason in ("invalid_window", "after_cutoff"):
+        return copy.miss(TOOL, arguments, window.miss_reason)
+    if window.miss_reason:
+        copy.miss(TOOL, arguments, window.miss_reason)
+    words = terms(query)
+    if not words:
+        return copy.miss(TOOL, arguments, "no_usable_terms")
+    bonus = int(bool(words & terms(TICKER_QUERIES.get(copy.binding.ticker, ""))))
+    scored = []
+    for record in copy.window(SOURCE, window):
+        score = len(words & terms(record.payload["title"]))
+        score += bonus if record.payload["pool"] == "ticker" else 0
+        if score:
+            scored.append((score, record))
+    if not scored:
+        return copy.miss(TOOL, arguments, "no_term_overlap")
+    scored.sort(key=lambda item: item[1].id)
+    scored.sort(key=lambda item: (item[0], item[1].public_at), reverse=True)
+    entries = [
+        f"### {record.payload['title']}\n"
+        f"Source: {record.payload['domain']} | Date: {record.payload['seendate']}\n"
+        f"URL: {record.payload['url']}\n"
+        for _, record in scored[:TOOL_MAX_RESULTS]
+    ]
+    heading = f"## {query} GDELT News, from {window.start} to {window.end}:"
+    return "\n".join([*window.notes, heading, *entries])

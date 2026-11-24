@@ -14,7 +14,14 @@ from agents.hooks.contracts import ContractError
 from runtime.core.context import contained
 from runtime.providers.cache import provider_context
 from runtime.providers.capture import record_from_dict
-from runtime.providers.timecut import Record, format_instant, parse_instant
+from runtime.providers.timecut import (
+    ClampResult,
+    Record,
+    admit,
+    format_instant,
+    parse_instant,
+    start_of,
+)
 from runtime.store.artifacts import hash_file
 
 if TYPE_CHECKING:
@@ -125,9 +132,26 @@ class FrozenCopy:
     def owns(self, symbol: str) -> bool:
         return symbol.strip().upper().lstrip("$") == self.binding.ticker
 
+    def coverage(self) -> dict[str, Any]:
+        return json.loads((self.folder / "coverage.json").read_text("utf-8"))
+
     def records(self, source: str) -> list[Record]:
         data = json.loads((self.folder / f"{source}.json").read_text("utf-8"))
         return [record_from_dict(item) for item in data["records"]]
+
+    def window(self, source: str, window: ClampResult) -> list[Record]:
+        """Admitted records first public within a clamped window, newest first."""
+        start = start_of(window.start)
+        return sorted(
+            (
+                record
+                for record in self.records(source)
+                if start <= record.public_at
+                and admit(record.public_at, window.window_end)
+            ),
+            key=lambda record: (record.public_at, record.id),
+            reverse=True,
+        )
 
     def miss(self, tool: str, arguments: Mapping[str, Any], reason: str) -> str:
         line = {

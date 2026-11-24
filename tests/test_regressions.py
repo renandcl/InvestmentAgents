@@ -4,10 +4,9 @@ import runpy
 import tempfile
 import tomllib
 import unittest
-from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from isolation_helpers import (
     complete_manager_fixture,
@@ -15,8 +14,6 @@ from isolation_helpers import (
     new_runtime,
     unit_agent,
 )
-
-from runtime.providers.cache import RunCache
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -128,46 +125,6 @@ class HookTests(unittest.TestCase):
         self.save_data()
         hook.add_prompt_arguments(event)
         self.assertIn("Latest rebuttal", event.agent.system_prompt)
-
-
-class RedditTests(unittest.TestCase):
-    def test_first_fetch_matches_cached_results_and_filters_dates(self):
-        namespace = runpy.run_path(
-            str(
-                ROOT
-                / "mcp-servers/reddit-news-data-server/services/reddit_news_service.py"
-            )
-        )
-        service = namespace["RedditNewsService"].__new__(namespace["RedditNewsService"])
-        posts = [
-            SimpleNamespace(
-                title=title,
-                selftext="Body",
-                created_utc=datetime.fromisoformat(date).timestamp(),
-            )
-            for title, date in [
-                ("Matching article", "2025-08-19"),
-                ("Too old", "2025-01-01"),
-                ("Future", "2025-08-21"),
-            ]
-        ]
-        search = Mock(return_value=iter(posts))
-        service.reddit = SimpleNamespace(
-            subreddit=lambda _: SimpleNamespace(search=search)
-        )
-        globals_ = service.get_news.__globals__
-        with tempfile.TemporaryDirectory() as directory:
-            runtime = new_runtime(Path(directory))
-            service.cache = RunCache.for_run(runtime, "reddit-news-data-server")
-            overrides = {"Submission": lambda _, _data: SimpleNamespace(**_data)}
-            with patch.dict(globals_, overrides):
-                first = service.get_news("AAPL", "2025-08-20", 30)
-                cached = service.get_news("AAPL", "2025-08-20", 30)
-            self.assertEqual(first, cached)
-            self.assertIn("Matching article", first)
-            self.assertNotIn("Too old", first)
-            self.assertNotIn("Future", first)
-            search.assert_called_once()
 
 
 class WorkspaceTests(unittest.TestCase):

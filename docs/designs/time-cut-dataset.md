@@ -1129,7 +1129,7 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 #### 38. `mcp-servers/reddit-news-data-server/main.py`, `mcp-servers/reddit-news-data-server/services/reddit_news_service.py` (Modify)
 
 *   **Type / Scope**: MCP server.
-*   **Proposed Changes**: `get_reddit_sentiment` calls `serve` and returns the JSON in Data contracts. Remove the `get_reddit_news` tool and delete `RedditNewsService.get_news`.
+*   **Proposed Changes**: `get_reddit_sentiment` calls `serve` and returns the JSON in Data contracts. Remove the `get_reddit_news` tool and the live `RedditNewsService`. Clamp notes precede the JSON. News tools filter through `FrozenCopy.window`.
 
 #### 39. `agents/analysts/news_analyst/agent.py`, `agents/analysts/social_media/agent.py`, `agents/analysts/social_media/prompt.txt` (Modify)
 

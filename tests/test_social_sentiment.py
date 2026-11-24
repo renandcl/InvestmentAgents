@@ -1,59 +1,70 @@
-"""Offline source separation and bounded Reddit evidence sampling."""
+"""Offline source separation and the frozen Reddit evidence sample (spec 004/006)."""
 
 import json
-import runpy
-import sys
 import unittest
-from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from isolation_helpers import new_runtime
+from isolation_helpers import new_runtime, write_dataset
+from test_time_cut_sources import COVERAGE, DAY, LAST, load_service, stamped
 
 from agents.analysts.news_analyst import agent as news_module
 from agents.analysts.social_media import agent as social_module
-from runtime.core.context import REPO_ROOT
-from runtime.providers.cache import RunCache
+from runtime.core.context import RunConfig
+from runtime.providers.dataset import FrozenCopy, resolve_copy
 
 
-def post(post_id, date, subreddit="stocks"):
-    return SimpleNamespace(
-        id=post_id,
-        title="Opinion " + post_id,
-        selftext="Unverified bullish opinion",
-        created_utc=datetime.fromisoformat(date)
-        .replace(tzinfo=timezone.utc)
-        .timestamp(),
-        subreddit=SimpleNamespace(display_name=subreddit),
-        permalink=f"/r/{subreddit}/comments/{post_id}/opinion/",
-        score=5,
-        num_comments=2,
-    )
+def posts(count):
+    return [
+        stamped(
+            "reddit_posts",
+            f"p{index}",
+            f"2026-01-0{index % 7 + 2}T15:00:{index:02d}Z",
+            {
+                "id": f"p{index}",
+                "title": f"Opinion {index}",
+                "selftext": "Unverified bullish opinion",
+                "created_utc": index,
+                "subreddit": "stocks",
+                "reddit_url": f"https://www.reddit.com/p{index}",
+            },
+        )
+        for index in range(count)
+    ]
 
 
 class SocialSentimentTests(unittest.TestCase):
     def setUp(self):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.runtime = new_runtime(Path(temporary.name))
-        namespace = runpy.run_path(
-            str(
-                REPO_ROOT
-                / "mcp-servers/reddit-news-data-server/services/reddit_news_service.py"
-            )
+        self.root = Path(temporary.name)
+        self.runtime = new_runtime(self.root)
+        self.serve = load_service("reddit-news-data-server").serve
+
+    def copy(self, records, coverage=COVERAGE):
+        files = [
+            ("reddit_posts.json", {"source": "reddit_posts", "records": records}),
+            ("coverage.json", coverage),
+        ]
+        dataset = self.root / f"datasets-{len(records)}-{id(coverage)}"
+        digest = write_dataset(dataset, "study", [("AAPL", DAY)], files)
+        config = RunConfig(
+            "AAPL",
+            DAY,
+            output_root=self.root / "runs",
+            dataset_id="study",
+            dataset_hash=digest,
+            dataset_root=dataset,
         )
-        cls = namespace["RedditNewsService"]
-        self.service = cls.__new__(cls)
-        self.service.cache = RunCache.for_run(self.runtime, "reddit-news-data-server")
-        self.subreddits = namespace["SENTIMENT_SUBREDDITS"]
+        return FrozenCopy.open(resolve_copy(config), self.root)
 
     def test_news_and_sentiment_have_disjoint_providers_and_tools(self):
         sentiment = SimpleNamespace(tool_name="get_reddit_sentiment")
-        legacy_news = SimpleNamespace(tool_name="get_reddit_news")
+        other = SimpleNamespace(tool_name="get_finnhub_news")
         client = Mock()
-        client.list_tools_sync.return_value = [sentiment, legacy_news]
+        client.list_tools_sync.return_value = [sentiment, other]
         news = news_module.NewsAnalyst.__new__(news_module.NewsAnalyst)
         social = social_module.SocialMediaAnalyst.__new__(
             social_module.SocialMediaAnalyst
@@ -62,140 +73,49 @@ class SocialSentimentTests(unittest.TestCase):
         with patch.object(news_module, "start_mcp", return_value=client) as start:
             news._init_mcps()
         self.assertEqual(
-            [call.args[1] for call in start.call_args_list],
+            [(call.args[1], call.kwargs) for call in start.call_args_list],
             [
-                "finnhub-news-data-server",
-                "gdelt-news-data-server",
+                ("finnhub-news-data-server", {"env_file": False}),
+                ("gdelt-news-data-server", {"env_file": False}),
             ],
         )
         with patch.object(social_module, "start_mcp", return_value=client) as start:
             social._init_mcps()
             social._init_tools()
         start.assert_called_once_with(
-            self.runtime, "reddit-news-data-server", env_file=True
+            self.runtime, "reddit-news-data-server", env_file=False
         )
         self.assertEqual(social.tools, [sentiment])
 
-    def test_dated_deduplicated_sample_preserves_sources_and_cache(self):
-        posts = [
-            post("a", "2025-08-01T00:00:00"),
-            post("b", "2025-08-20T23:59:59"),
-            post("old", "2025-07-31T23:59:59"),
-            post("future", "2025-08-21T00:00:00"),
-        ]
-        search = Mock(side_effect=lambda *args, **kwargs: iter(posts))
-        self.service.reddit = Mock()
-        self.service.reddit.subreddit.return_value.search = search
-        first = self.service.get_sentiment(" aapl ", "2025-08-01", "2025-08-20")
-        cached = self.service.get_sentiment("AAPL", "2025-08-01", "2025-08-20")
-        self.assertEqual(first, cached)
-        self.assertEqual([item["id"] for item in first["data"]], ["b", "a"])
-        self.assertEqual(first["sample_size"], 2)
-        self.assertEqual(first["timezone"], "UTC")
-        self.assertEqual(first["status"], "ok")
-        self.assertTrue(
-            all(
-                item["reddit_url"].startswith("https://www.reddit.com/r/")
-                for item in first["data"]
-            )
+    def test_sample_is_bounded_newest_first_and_has_no_engagement(self):
+        result = json.loads(
+            self.serve(self.copy(posts(12)), "$aapl", "2026-01-02", LAST, 5)
         )
-        self.assertEqual(
-            [call.args[0] for call in self.service.reddit.subreddit.call_args_list],
-            list(self.subreddits),
-        )
-        self.assertEqual(search.call_count, len(self.subreddits))
-        for call in search.call_args_list:
-            self.assertEqual(call.args, ("AAPL",))
-            self.assertEqual(
-                call.kwargs, {"sort": "new", "time_filter": "all", "limit": 250}
-            )
-        smaller = self.service.get_sentiment(
-            "AAPL", "2025-08-01", "2025-08-20", max_posts=1
-        )
-        self.assertEqual(smaller["sample_size"], 1)
-        self.assertEqual(smaller["data"][0]["id"], "b")
-
-    def test_empty_and_invalid_windows_never_imply_neutral_sentiment(self):
-        self.service.reddit = Mock()
-        self.service.reddit.subreddit.return_value.search.return_value = []
-        result = self.service.get_sentiment("AAPL", "2025-08-01", "2025-08-20")
-        self.assertEqual(result["status"], "no_data")
-        self.assertEqual(result["data"], [])
-        self.assertIn("do not imply neutral", result["limitations"])
-        self.service.reddit.reset_mock()
-        for start, end, maximum in (
-            ("2025-08-20", "2025-08-01", 30),
-            ("2025-08-01", "2025-08-20", 0),
-            ("2025-08-01", "2025-08-20", 101),
-        ):
-            with (
-                self.subTest(start=start, maximum=maximum),
-                self.assertRaises(ValueError),
-            ):
-                self.service.get_sentiment("AAPL", start, end, maximum)
-        self.service.reddit.subreddit.assert_not_called()
-
-    def test_history_is_reached_after_the_first_newest_page(self):
-        recent = [post(f"new{i}", "2026-10-11T00:00:00") for i in range(150)]
-        posts = recent + [
-            post("historical", "2025-08-20T12:00:00"),
-            post("old", "2025-07-01T00:00:00"),
-        ]
-        self.service.reddit = Mock()
-        self.service.reddit.subreddit.return_value.search.side_effect = (
-            lambda *a, **k: iter(posts)
-        )
-        result = self.service.get_sentiment("AAPL", "2025-08-01", "2025-08-20")
         self.assertEqual(result["status"], "ok")
-        self.assertEqual([item["id"] for item in result["data"]], ["historical"])
-        self.assertTrue(
-            all(item["window_reached"] for item in result["coverage"].values())
-        )
-
-    def test_unreached_historical_window_is_unavailable_not_no_data(self):
-        posts = [post(f"new{i}", "2026-10-11T00:00:00") for i in range(1000)]
-        self.service.reddit = Mock()
-        self.service.reddit.subreddit.return_value.search.side_effect = (
-            lambda *a, **k: iter(posts)
-        )
-        result = self.service.get_sentiment("AAPL", "2025-08-01", "2025-08-20")
-        self.assertEqual(result["status"], "unavailable")
-        self.assertEqual(result["data"], [])
-        self.assertTrue(all(item["capped"] for item in result["coverage"].values()))
-
-    def test_mcp_sentiment_adapter_validates_dates_and_returns_structured_evidence(
-        self,
-    ):
-        directory = REPO_ROOT / "mcp-servers/reddit-news-data-server"
-        params = runpy.run_path(str(directory / "models/reddit_news_models.py"))[
-            "RedditNewsParameters"
-        ]
-        service = Mock()
-        service.get_sentiment.return_value = {"status": "no_data", "data": []}
-        original_path = list(sys.path)
-        self.addCleanup(setattr, sys, "path", original_path)
-        with (
-            patch("runtime.providers.cache.provider_context", return_value=Mock()),
-            patch.dict(
-                sys.modules,
-                {
-                    "models": SimpleNamespace(RedditNewsParameters=params),
-                    "services": SimpleNamespace(RedditNewsService=lambda: service),
-                },
-            ),
-        ):
-            module = runpy.run_path(str(directory / "main.py"))
-        output = module["get_reddit_sentiment"](
-            " aapl ", "2025-08-01", "2025-08-20", 12
-        )
-        self.assertEqual(json.loads(output), {"status": "no_data", "data": []})
-        service.get_sentiment.assert_called_once_with(
-            "AAPL", "2025-08-01", "2025-08-20", 12
-        )
-        service.reset_mock()
+        self.assertEqual(result["sample_size"], 5)
+        instants = [post["created_utc"] for post in result["posts"]]
+        self.assertEqual(len(set(instants)), 5)
+        for post in result["posts"]:
+            self.assertEqual(
+                set(post),
+                {"id", "title", "selftext", "created_utc", "subreddit", "reddit_url"},
+            )
+        self.assertEqual(result["timezone"], "America/New_York")
         with self.assertRaises(ValueError):
-            module["get_reddit_sentiment"]("AAPL", "bad-date", "2025-08-20")
-        service.get_sentiment.assert_not_called()
+            self.serve(self.copy(posts(1)), "AAPL", "2026-01-02", LAST, 101)
+
+    def test_empty_or_truncated_samples_never_read_as_complete(self):
+        empty = json.loads(self.serve(self.copy([]), "AAPL", "2026-01-02", LAST))
+        self.assertEqual((empty["status"], empty["posts"]), ("no_data", []))
+        truncated = {
+            "reddit_posts": {
+                "subreddits": {"stocks": {"reached": False, "truncated": True}}
+            }
+        }
+        partial = json.loads(
+            self.serve(self.copy(posts(2), truncated), "AAPL", "2026-01-02", LAST)
+        )
+        self.assertEqual(partial["status"], "partial")
 
 
 if __name__ == "__main__":
