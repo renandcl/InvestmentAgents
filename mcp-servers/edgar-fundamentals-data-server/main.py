@@ -12,20 +12,19 @@ provider_context("edgar-fundamentals-data-server")
 from mcp.server.fastmcp import FastMCP
 
 from models import EdgarFinancialsParameters
-from services import EdgarStatementsService
+from runtime.providers.dataset import FrozenCopy
+from services import serve
 
 mcp = FastMCP("edgar-financial-data")
-edgar_statements_service = EdgarStatementsService()
+copy = FrozenCopy.for_provider("edgar-fundamentals-data-server")
 
 
-def statement(source: str, ticker: str, freq: str, curr_date: str) -> str:
+def statement(tool: str, source: str, ticker: str, freq: str, curr_date: str) -> str:
     try:
         params = EdgarFinancialsParameters(
             ticker=ticker, freq=freq, curr_date=curr_date
         )
-        return edgar_statements_service.get_statement(
-            source, params.ticker, params.freq, params.curr_date
-        )
+        return serve(copy, tool, source, params.ticker, params.freq, params.curr_date)
     except Exception as e:
         return f"Error: {str(e)}"
 
@@ -33,49 +32,53 @@ def statement(source: str, ticker: str, freq: str, curr_date: str) -> str:
 @mcp.tool()
 async def get_edgar_balance_sheet(ticker: str, freq: str, curr_date: str) -> str:
     """
-    Retrieve the most recent balance sheet a company filed with the SEC
+    Retrieve the latest balance sheet a company filed with the SEC by curr_date
 
     Args:
         ticker: ticker symbol
         freq: reporting frequency (annual/quarterly)
-        curr_date: current date you are trading at (yyyy-mm-dd)
+        curr_date: latest filing date to include (yyyy-mm-dd)
 
     Returns:
         str: a report of the company's most recent balance sheet
     """
-    return statement("edgar_balance", ticker, freq, curr_date)
+    return statement(
+        "get_edgar_balance_sheet", "edgar_balance", ticker, freq, curr_date
+    )
 
 
 @mcp.tool()
 async def get_edgar_cashflow(ticker: str, freq: str, curr_date: str) -> str:
     """
-    Retrieve the most recent cash flow statement a company filed with the SEC
+    Retrieve the latest cash flow statement a company filed with the SEC by curr_date
 
     Args:
         ticker: ticker symbol
         freq: reporting frequency (annual/quarterly)
-        curr_date: current date you are trading at (yyyy-mm-dd)
+        curr_date: latest filing date to include (yyyy-mm-dd)
 
     Returns:
         str: a report of the company's most recent cash flow statement
     """
-    return statement("edgar_cashflow", ticker, freq, curr_date)
+    return statement("get_edgar_cashflow", "edgar_cashflow", ticker, freq, curr_date)
 
 
 @mcp.tool()
 async def get_edgar_income_statement(ticker: str, freq: str, curr_date: str) -> str:
     """
-    Retrieve the most recent income statement a company filed with the SEC
+    Retrieve the latest income statement a company filed with the SEC by curr_date
 
     Args:
         ticker: ticker symbol
         freq: reporting frequency (annual/quarterly)
-        curr_date: current date you are trading at (yyyy-mm-dd)
+        curr_date: latest filing date to include (yyyy-mm-dd)
 
     Returns:
         str: a report of the company's most recent income statement
     """
-    return statement("edgar_income", ticker, freq, curr_date)
+    return statement(
+        "get_edgar_income_statement", "edgar_income", ticker, freq, curr_date
+    )
 
 
 if __name__ == "__main__":

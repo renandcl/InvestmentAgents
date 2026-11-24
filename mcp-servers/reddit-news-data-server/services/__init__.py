@@ -1,3 +1,3 @@
-from .reddit_news_service import RedditNewsService
+from .reddit_news_service import serve
 
-__all__ = ["RedditNewsService"]
+__all__ = ["serve"]

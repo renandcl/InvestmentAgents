@@ -7,8 +7,10 @@ It needs no API key.
 
 ### get_gdelt_news
 
-Takes `query`, `start_date` and `end_date` (inclusive New York dates) and returns up to 50 English articles GDELT
-first saw in that range, newest first, with title, source domain, date and URL.
+Takes `query`, `start_date` and `end_date` (inclusive New York dates) and returns up to 50 English articles from the
+run's frozen copy, with title, source domain, date and URL. It never calls GDELT. Articles rank by the number of
+distinct query words in their headline (lower-cased, stop words removed), plus 1 for a ticker-pool article when a
+query word names the company, then newest first. Dates outside the 7 days before the cutoff are limited with a note.
 
 ## Study dataset capture
 

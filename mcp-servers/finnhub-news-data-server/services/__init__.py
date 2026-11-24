@@ -1,3 +1,3 @@
-from .finnhub_news_service import FinnhubNewsService
+from .finnhub_news_service import serve
 
-__all__ = ["FinnhubNewsService"]
+__all__ = ["serve"]

@@ -28,7 +28,7 @@ def get_stockstats_indicators_report(
     Args:
         symbol: Ticker symbol, e.g. AAPL
         indicator: Stockstats indicator name (e.g. rsi, macd, macdh, macds, boll, boll_ub, boll_lb, atr, vwma, mfi, close_50_sma, close_200_sma, close_10_ema)
-        curr_date: Last date of the window YYYY-MM-DD, an inclusive New York date
+        curr_date: Last date of the window YYYY-MM-DD
         look_back_days: Calendar days before curr_date to include (default 30)
 
     Dates after the data available for this analysis are limited, and the output says so.

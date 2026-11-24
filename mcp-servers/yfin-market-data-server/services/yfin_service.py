@@ -63,7 +63,7 @@ def serve(copy: FrozenCopy, symbol: str, start_date: str, end_date: str) -> str:
         and admit(record.public_at, window.window_end)
     ]
     if not bars:
-        return copy.miss(TOOL, arguments, "no_records")
+        return copy.miss(TOOL, arguments, "no_records", window.notes)
     ticker = copy.binding.ticker
     lines = [
         *window.notes,

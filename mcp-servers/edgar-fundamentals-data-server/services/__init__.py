@@ -1,3 +1,3 @@
-from .statements_service import EdgarStatementsService
+from .edgar_service import serve
 
-__all__ = ["EdgarStatementsService"]
+__all__ = ["serve"]

@@ -1,3 +1,3 @@
-from .gdelt_news_service import GdeltNewsService
+from .gdelt_news_service import serve
 
-__all__ = ["GdeltNewsService"]
+__all__ = ["serve"]

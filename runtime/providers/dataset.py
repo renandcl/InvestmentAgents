@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,7 +14,14 @@ from agents.hooks.contracts import ContractError
 from runtime.core.context import contained
 from runtime.providers.cache import provider_context
 from runtime.providers.capture import record_from_dict
-from runtime.providers.timecut import Record, format_instant, parse_instant
+from runtime.providers.timecut import (
+    ClampResult,
+    Record,
+    admit,
+    format_instant,
+    parse_instant,
+    start_of,
+)
 from runtime.store.artifacts import hash_file
 
 if TYPE_CHECKING:
@@ -125,11 +132,39 @@ class FrozenCopy:
     def owns(self, symbol: str) -> bool:
         return symbol.strip().upper().lstrip("$") == self.binding.ticker
 
+    def coverage(self) -> dict[str, Any]:
+        return json.loads((self.folder / "coverage.json").read_text("utf-8"))
+
     def records(self, source: str) -> list[Record]:
         data = json.loads((self.folder / f"{source}.json").read_text("utf-8"))
         return [record_from_dict(item) for item in data["records"]]
 
-    def miss(self, tool: str, arguments: Mapping[str, Any], reason: str) -> str:
+    def window(self, source: str, window: ClampResult) -> list[Record]:
+        """Records public on the window's dates, newest first; only the cutoff is inclusive."""
+        start = start_of(window.start)
+        return sorted(
+            (
+                record
+                for record in self.records(source)
+                if start <= record.public_at
+                and admit(record.public_at, window.window_end)
+                and (
+                    window.window_end == self.binding.cutoff
+                    or record.public_at < window.window_end
+                )
+            ),
+            key=lambda record: (record.public_at, record.id),
+            reverse=True,
+        )
+
+    def miss(
+        self,
+        tool: str,
+        arguments: Mapping[str, Any],
+        reason: str,
+        notes: Sequence[str] = (),
+    ) -> str:
+        """Log a request the copy cannot answer; keep any clamp notes in the reply."""
         line = {
             "tool": tool,
             "arguments": dict(arguments),
@@ -138,4 +173,4 @@ class FrozenCopy:
         }
         with self.misses.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(line, sort_keys=True) + "\n")
-        return f"No data available ({reason})."
+        return "\n".join([*notes, f"No data available ({reason})."])

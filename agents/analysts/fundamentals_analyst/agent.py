@@ -54,10 +54,10 @@ class FundamentalsAnalyst(Agent):
 
     def _init_mcps(self) -> None:
         self.stdio_mcp_edgar_client = start_mcp(
-            self.runtime, "edgar-fundamentals-data-server", env_file=True
+            self.runtime, "edgar-fundamentals-data-server", env_file=False
         )
         self.stdio_mcp_finnhub_client = start_mcp(
-            self.runtime, "finnhub-fundamentals-data-server", env_file=True
+            self.runtime, "finnhub-fundamentals-data-server", env_file=False
         )
 
     def _init_session_manager(self) -> None:

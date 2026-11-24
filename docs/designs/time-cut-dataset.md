@@ -793,7 +793,7 @@ data/scoring/<dataset-id>/scoring.json
 ```json
 {"coverage.json": {"gdelt_news": {"reachable": true, "records": 212, "truncated": true, "earliest_reached": "2026-01-02", "latest_reached": "2026-01-09",
   "required_start": "2026-01-02", "coverage_rule_met": true, "per_day_articles": {"2026-01-02": 120}},
-  "reddit_posts": {"subreddits": {"stocks": {"reached": true, "truncated": false}}}}}
+  "reddit_posts": {"subreddits": {"stocks": {"reached": true, "truncated": false, "capped": false}}}}}
 ```
 
 ```json
@@ -840,19 +840,19 @@ Each line of `misses.jsonl` holds `tool`, `arguments`, `reason` and `recorded_at
 #### Tool behaviour
 
 Every `serve` function is module-level: `serve(copy: FrozenCopy, **tool_arguments) -> str`. When dates are clamped, the
-output starts with exactly `Note: dates were limited to the data available on <YYYY-MM-DD>.` Every date description
-says "inclusive New York date". A reversed window returns "no data available" with the reason `invalid_window`.
+output starts with exactly `Note: dates were limited to the data available on <YYYY-MM-DD>.` Tools read dates as
+inclusive New York dates, but date descriptions do not name the time zone. A reversed window returns "no data available" with the reason `invalid_window`.
 
 | Tool | Output | Date handling | Description change |
 |---|---|---|---|
 | `get_yfin_market_data` | Today's table, rounded to 2 decimals | `start_date`, `end_date`, end inclusive | End date is inclusive |
-| `get_stockstats_indicators_report` | Today's text | `curr_date`, `look_back_days` from the clamped date | Inclusive New York date |
-| `get_edgar_balance_sheet`, `get_edgar_cashflow`, `get_edgar_income_statement` | Today's text, latest admitted statement | `curr_date` | New tools; inclusive New York date |
+| `get_stockstats_indicators_report` | Today's text | `curr_date`, `look_back_days` from the clamped date | None |
+| `get_edgar_balance_sheet`, `get_edgar_cashflow`, `get_edgar_income_statement` | Today's text, latest admitted statement | `curr_date` | New tools |
 | `get_insider_transactions` | Today's text, 30 days by `filingDate` | `curr_date` | Filing date window |
 | `get_insider_sentiment` | Today's text, latest admitted month with a row, at most three months before the cutoff | `curr_date` | Latest admitted month |
-| `get_finnhub_news` | Today's text | `start_date`, `end_date` | Inclusive New York date |
+| `get_finnhub_news` | Today's text | `start_date`, `end_date` | None |
 | `get_gdelt_news` | `### <title>`, `Source: <domain> \| Date: <seendate>`, `URL: <url>` | `start_date`, `end_date` | New tool |
-| `get_reddit_sentiment` | JSON below | `start_date`, `end_date` | New York dates, no engagement data |
+| `get_reddit_sentiment` | JSON below | `start_date`, `end_date` | No engagement data |
 
 `get_reddit_sentiment` returns this JSON, including for an empty window:
 
@@ -1100,7 +1100,7 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 #### 33. `mcp-servers/edgar-fundamentals-data-server/main.py`, `mcp-servers/edgar-fundamentals-data-server/services/statements_service.py`, `mcp-servers/finnhub-fundamentals-data-server/main.py`, `mcp-servers/finnhub-fundamentals-data-server/services/insider_transactions_service.py`, `mcp-servers/finnhub-fundamentals-data-server/services/insider_sentiment_service.py` (Modify)
 
 *   **Type / Scope**: MCP servers.
-*   **Proposed Changes**: Tools call `serve` as the tool table states, and the two insider tool descriptions are updated. The EDGAR server's three tools serve the `edgar_*` records instead of fetching live.
+*   **Proposed Changes**: Tools call `serve` as the tool table states, and the two insider tool descriptions are updated. The EDGAR server's three tools serve the `edgar_*` records instead of fetching live. The live service classes and `statements_service.py` are removed; `insider_transactions` lists filings newest first.
 
 
 #### 34. `agents/analysts/fundamentals_analyst/agent.py` (Modify)
@@ -1129,7 +1129,7 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 #### 38. `mcp-servers/reddit-news-data-server/main.py`, `mcp-servers/reddit-news-data-server/services/reddit_news_service.py` (Modify)
 
 *   **Type / Scope**: MCP server.
-*   **Proposed Changes**: `get_reddit_sentiment` calls `serve` and returns the JSON in Data contracts. Remove the `get_reddit_news` tool and delete `RedditNewsService.get_news`.
+*   **Proposed Changes**: `get_reddit_sentiment` calls `serve` and returns the JSON in Data contracts. Remove the `get_reddit_news` tool and the live `RedditNewsService`. Clamp notes precede the JSON. News tools filter through `FrozenCopy.window`.
 
 #### 39. `agents/analysts/news_analyst/agent.py`, `agents/analysts/social_media/agent.py`, `agents/analysts/social_media/prompt.txt` (Modify)
 

@@ -54,7 +54,7 @@ class NewsAnalyst(Agent):
 
     def _init_mcps(self) -> None:
         self.stdio_mcp_finnhub_news_client = start_mcp(
-            self.runtime, "finnhub-news-data-server", env_file=True
+            self.runtime, "finnhub-news-data-server", env_file=False
         )
         self.stdio_mcp_gdelt_news_client = start_mcp(
             self.runtime, "gdelt-news-data-server", env_file=False

@@ -300,25 +300,6 @@ class FundamentalsCaptureTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.raw = Path(folder.name)
 
-    def test_edgar_tool_returns_latest_statement_filed_by_curr_date(self) -> None:
-        service = load_service("edgar_tool_service", EDGAR_PATH)
-        units = [
-            fact("k", "2025-10-31", "2025-09-27", 40, "2024-09-29"),
-            fact("q1", "2026-01-30", "2025-12-27", 10, "2025-09-28"),
-            fact("q2", "2026-04-30", "2026-03-28", 15, "2025-12-28"),
-        ]
-        units[1]["fp"] = "Q1"
-        facts = {"facts": {"us-gaap": {"NetIncomeLoss": {"units": {"USD": units}}}}}
-        text = service.latest_statement(
-            facts, "edgar_income", "AAPL", "quarterly", "2026-04-29"
-        )
-        self.assertIn("filed on 2026-01-30", text)
-        self.assertIn("NetIncomeLoss: 10", text)
-        annual = service.latest_statement(
-            facts, "edgar_income", "AAPL", "annual", "2025-10-30"
-        )
-        self.assertTrue(annual.startswith("No annual income statement"))
-
     def test_edgar_statements_use_each_filings_own_period(self) -> None:
         service = load_service("edgar_capture_service", EDGAR_PATH)
         units = {
@@ -445,16 +426,6 @@ class NewsCaptureTests(unittest.TestCase):
         self.assertEqual((entry["records"], entry["dropped_rows"]), (1, 1))
         self.assertTrue(entry["coverage_rule_met"])
 
-    def test_gdelt_tool_lists_unique_articles_newest_first(self) -> None:
-        service = load_service("gdelt_tool", GDELT_PATH)
-        older = {"url": "u1", "title": "Old", "seendate": "20260105T100000Z"}
-        newer = {"url": "u2", "title": "New", "seendate": "20260107T100000Z"}
-        text = service.format_news(
-            "Apple", "2026-01-02", "2026-01-08", [older, newer, dict(older)]
-        )
-        self.assertLess(text.index("### New"), text.index("### Old"))
-        self.assertEqual(text.count("URL: u1"), 1)
-
     def test_gdelt_cuts_late_articles_and_keeps_truncated_window(self) -> None:
         service = load_service("gdelt_capture", GDELT_PATH)
         early = {"url": "u1", "seendate": "20260109T050000Z", "title": "Apple"}
@@ -529,6 +500,9 @@ class RedditCaptureTests(unittest.TestCase):
             entries = self.service.coverage(self.request, raw)
             return entries["2026-01-09"]["reddit_posts"]["coverage_rule_met"]
 
+        stocks = self.service.coverage(self.request, self.write_searches({"stocks"}))
+        entry = stocks["2026-01-09"]["reddit_posts"]["subreddits"]["stocks"]
+        self.assertEqual((entry["reached"], entry["capped"]), (True, True))
         self.assertFalse(met({"stocks", "investing", "finance"}))
         self.assertTrue(met({"stocks", "investing", "options"}))
 

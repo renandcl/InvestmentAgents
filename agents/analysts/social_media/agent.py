@@ -54,7 +54,7 @@ class SocialMediaAnalyst(Agent):
 
     def _init_mcps(self) -> None:
         self.stdio_mcp_reddit_news_client = start_mcp(
-            self.runtime, "reddit-news-data-server", env_file=True
+            self.runtime, "reddit-news-data-server", env_file=False
         )
 
     def _init_session_manager(self) -> None:

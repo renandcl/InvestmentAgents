@@ -13,13 +13,15 @@ Get recent news articles for a company ticker within a specified look-back perio
 
 ## Usage
 
-Run the server:
+The agents start the server for each run with the run's dataset variables:
 ```bash
-uv run --env-file .env main.py
+uv run main.py
 ```
 
-The server will start in stdio transport mode for MCP communication.
+The tool reads only the run's frozen study copy ([spec 006](../../specs/006-time-cut-dataset/spec.md)): up to 50
+articles published in the requested inclusive New York dates, newest first, limited to the 7 days before the cutoff
+with a note. It needs no API key.
 
 ## Environment
 
-- Requires a valid Finnhub API key in the `.env` file as `FINNHUB_API_KEY`
+- Only `capture.py` calls Finnhub, with `FINNHUB_API_KEY` from this server's `.env`.
