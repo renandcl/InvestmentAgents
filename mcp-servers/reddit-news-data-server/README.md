@@ -9,7 +9,7 @@ This run-owned MCP server supplies bounded Reddit post samples for social sentim
   investing subreddits. Dates are inclusive New York dates, limited to the 7 days before the cutoff with a note.
   Each post holds `id`, `title`, `selftext`, `created_utc`, `subreddit` and `reddit_url`, with no engagement counts.
   Posts are newest first and bounded to 1..100. `status` is `no_data` for an empty window, `partial` when an active
-  subreddit's capture was truncated or did not reach the window start, and `ok` otherwise. Empty results mean
+  subreddit's capture was truncated or did not reach the window start, and `ok` otherwise. Each subreddit's `coverage` entry also says whether any of its searches was `capped` at 200 or more posts. Empty results mean
   insufficient evidence, not neutral sentiment.
 
 ## Capture and credentials

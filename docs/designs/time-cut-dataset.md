@@ -793,7 +793,7 @@ data/scoring/<dataset-id>/scoring.json
 ```json
 {"coverage.json": {"gdelt_news": {"reachable": true, "records": 212, "truncated": true, "earliest_reached": "2026-01-02", "latest_reached": "2026-01-09",
   "required_start": "2026-01-02", "coverage_rule_met": true, "per_day_articles": {"2026-01-02": 120}},
-  "reddit_posts": {"subreddits": {"stocks": {"reached": true, "truncated": false}}}}}
+  "reddit_posts": {"subreddits": {"stocks": {"reached": true, "truncated": false, "capped": false}}}}}
 ```
 
 ```json

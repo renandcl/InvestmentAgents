@@ -125,6 +125,7 @@ def coverage(request: dict[str, Any], raw: Path) -> dict[str, dict[str, Any]]:
                     )
                 ),
                 "truncated": not reached,
+                "capped": any(len(posts) >= SENTIMENT_CAPPED_POSTS for posts in found),
             }
             for name, found in searches.items()
         }

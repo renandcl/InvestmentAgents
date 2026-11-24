@@ -500,6 +500,9 @@ class RedditCaptureTests(unittest.TestCase):
             entries = self.service.coverage(self.request, raw)
             return entries["2026-01-09"]["reddit_posts"]["coverage_rule_met"]
 
+        stocks = self.service.coverage(self.request, self.write_searches({"stocks"}))
+        entry = stocks["2026-01-09"]["reddit_posts"]["subreddits"]["stocks"]
+        self.assertEqual((entry["reached"], entry["capped"]), (True, True))
         self.assertFalse(met({"stocks", "investing", "finance"}))
         self.assertTrue(met({"stocks", "investing", "options"}))
 

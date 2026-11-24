@@ -140,7 +140,7 @@ class FrozenCopy:
         return [record_from_dict(item) for item in data["records"]]
 
     def window(self, source: str, window: ClampResult) -> list[Record]:
-        """Admitted records first public within a clamped window, newest first."""
+        """Records public on the window's dates, newest first; only the cutoff is inclusive."""
         start = start_of(window.start)
         return sorted(
             (
@@ -148,6 +148,10 @@ class FrozenCopy:
                 for record in self.records(source)
                 if start <= record.public_at
                 and admit(record.public_at, window.window_end)
+                and (
+                    window.window_end == self.binding.cutoff
+                    or record.public_at < window.window_end
+                )
             ),
             key=lambda record: (record.public_at, record.id),
             reverse=True,

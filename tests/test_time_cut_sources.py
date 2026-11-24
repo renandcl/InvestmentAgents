@@ -158,6 +158,7 @@ def news_records():
         for name, instant in (
             ("outside lookback", "2025-12-20T15:00:00Z"),
             ("kept headline", "2026-01-06T15:00:00Z"),
+            ("next-day midnight", "2026-01-07T05:00:00Z"),
             ("at-cutoff headline", CUTOFF),
             (LATE, AFTER),
         )
@@ -490,6 +491,12 @@ class TimeCutSourceTests(unittest.TestCase):
                 self.assertTrue(text.startswith(note), text[:80])
                 self.assertNotIn("outside lookback", text)
                 self.assertEqual(self.misses()[-1], "before_lookback")
+
+    def test_earlier_end_dates_exclude_the_next_midnight(self):
+        news = load_service("finnhub-news-data-server").serve
+        text = news(self.copy, "AAPL", "2026-01-05", "2026-01-06")
+        self.assertIn("kept headline", text)
+        self.assertNotIn("next-day midnight", text)
 
     def test_gdelt_ranks_by_term_overlap_and_ticker_pool(self):
         text = load_service("gdelt-news-data-server").serve(
