@@ -25,9 +25,9 @@ def get_reddit_sentiment(
 ) -> str:
     """Get a sample of Reddit opinions, separately from factual news.
 
-    Dates are inclusive New York dates; only the 7 days before the analysis date are
-    available, and limited dates are noted. The sample covers selected investing
-    subreddits, newest first, bounded to 1..100 posts, with no engagement data.
+    Only the 7 days before the analysis date are available, and limited dates are
+    noted. The sample covers selected investing subreddits, newest first, bounded
+    to 1..100 posts, with no engagement data.
     """
     params = RedditNewsParameters(
         ticker=ticker, start_date=start_date, end_date=end_date

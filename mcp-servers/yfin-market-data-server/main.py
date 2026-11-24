@@ -25,8 +25,8 @@ def get_yfin_market_data(symbol: str, start_date: str, end_date: str) -> str:
 
     Args:
         symbol: Ticker symbol, e.g. AAPL
-        start_date: Start date yyyy-mm-dd, an inclusive New York date
-        end_date: End date yyyy-mm-dd, an inclusive New York date
+        start_date: Start date yyyy-mm-dd
+        end_date: End date yyyy-mm-dd
 
     Returns a markdown table with prices rounded to 2 decimals. Dates after the
     data available for this analysis are limited, and the output says so.

@@ -26,8 +26,8 @@ def get_finnhub_news(ticker: str, start_date: str, end_date: str) -> str:
 
     Args:
         ticker: ticker symbol for the company
-        start_date: start date in yyyy-mm-dd format, an inclusive New York date
-        end_date: end date in yyyy-mm-dd format, an inclusive New York date
+        start_date: start date in yyyy-mm-dd format
+        end_date: end date in yyyy-mm-dd format
 
     Returns:
         str: up to 50 articles published from start_date to end_date. Only the 7 days

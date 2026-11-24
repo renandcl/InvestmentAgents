@@ -26,7 +26,7 @@ async def get_insider_sentiment(ticker: str, curr_date: str) -> str:
 
     Args:
         ticker: ticker symbol for the company
-        curr_date: latest date to include (yyyy-mm-dd), an inclusive New York date
+        curr_date: latest date to include (yyyy-mm-dd)
 
     Returns:
         str: the latest admitted month with data, at most three months before curr_date
@@ -45,7 +45,7 @@ async def get_insider_transactions(ticker: str, curr_date: str) -> str:
 
     Args:
         ticker: ticker symbol
-        curr_date: last filing date to include (yyyy-mm-dd), an inclusive New York date
+        curr_date: last filing date to include (yyyy-mm-dd)
 
     Returns:
         str: insider transactions whose filing date falls in the 30 days through curr_date

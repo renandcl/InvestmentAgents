@@ -37,7 +37,7 @@ async def get_edgar_balance_sheet(ticker: str, freq: str, curr_date: str) -> str
     Args:
         ticker: ticker symbol
         freq: reporting frequency (annual/quarterly)
-        curr_date: latest filing date to include (yyyy-mm-dd), an inclusive New York date
+        curr_date: latest filing date to include (yyyy-mm-dd)
 
     Returns:
         str: a report of the company's most recent balance sheet
@@ -55,7 +55,7 @@ async def get_edgar_cashflow(ticker: str, freq: str, curr_date: str) -> str:
     Args:
         ticker: ticker symbol
         freq: reporting frequency (annual/quarterly)
-        curr_date: latest filing date to include (yyyy-mm-dd), an inclusive New York date
+        curr_date: latest filing date to include (yyyy-mm-dd)
 
     Returns:
         str: a report of the company's most recent cash flow statement
@@ -71,7 +71,7 @@ async def get_edgar_income_statement(ticker: str, freq: str, curr_date: str) -> 
     Args:
         ticker: ticker symbol
         freq: reporting frequency (annual/quarterly)
-        curr_date: latest filing date to include (yyyy-mm-dd), an inclusive New York date
+        curr_date: latest filing date to include (yyyy-mm-dd)
 
     Returns:
         str: a report of the company's most recent income statement
