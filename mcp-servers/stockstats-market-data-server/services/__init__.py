@@ -1,3 +1,3 @@
-from .stockstats_service import StockstatsService
+from .stockstats_service import serve
 
-__all__ = ["StockstatsService"]
+__all__ = ["serve"]

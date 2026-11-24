@@ -1,7 +1,6 @@
 """Private caches, actual stdio MCP children and early context rejection."""
 
 import concurrent.futures
-import importlib.util
 import os
 import runpy
 import sys
@@ -11,8 +10,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-import pandas as pd
-import yfinance
 from isolation_helpers import new_runtime, study_options
 
 from runtime.core.context import REPO_ROOT, RunConfig
@@ -27,7 +24,6 @@ from runtime.execution.lifecycle import create_run
 from runtime.providers.cache import (
     CacheCorruption,
     RunCache,
-    configure_yfinance,
     provider_context,
 )
 from runtime.providers.mcp import server_parameters, start_mcp
@@ -265,67 +261,6 @@ class CacheTests(unittest.TestCase):
             cached = service.get_news("../../query", "2025-07-02", "2025-08-01")
         self.assertEqual(first, cached)
         search.assert_called_once()
-
-    def test_yfinance_cookie_timezone_and_isin_roots_are_private(self):
-        cache = RunCache.for_run(self.runtime, "yfin-market-data-server")
-        with (
-            patch.dict(
-                os.environ,
-                {
-                    "INVESTMENT_RUN_ID": self.runtime.context.run_id,
-                    "INVESTMENT_CACHE_ROOT": str(cache.context.root),
-                },
-            ),
-            patch.object(yfinance, "set_tz_cache_location") as configure,
-        ):
-            configure_yfinance(cache, yfinance=yfinance)
-        configure.assert_called_once_with(str(cache.context.path("vendor", "yfinance")))
-        with patch.dict(
-            os.environ, {"INVESTMENT_RUN_ID": "", "INVESTMENT_CACHE_ROOT": ""}
-        ):
-            with self.assertRaises(RunContextRequired):
-                configure_yfinance(cache, yfinance=yfinance)
-
-    def test_stockstats_both_paths_use_private_atomic_csv(self):
-        directory = (
-            REPO_ROOT / "mcp-servers" / "stockstats-market-data-server" / "services"
-        )
-        spec = importlib.util.spec_from_file_location(
-            "stockstats_fixture",
-            directory / "__init__.py",
-            submodule_search_locations=[str(directory)],
-        )
-        module = importlib.util.module_from_spec(spec)
-        with patch.dict(sys.modules, {"stockstats_fixture": module}):
-            spec.loader.exec_module(module)
-            cls = module.StockstatsService
-            cache = RunCache.for_run(self.runtime, "stockstats-market-data-server")
-            frame = pd.DataFrame(
-                {
-                    "Open": [10.0, 11.0, 12.0],
-                    "High": [11.0, 12.0, 13.0],
-                    "Low": [9.0, 10.0, 11.0],
-                    "Close": [10.0, 11.0, 12.0],
-                    "Volume": [100, 200, 300],
-                },
-                index=pd.date_range("2025-07-29", periods=3, name="Date"),
-            )
-            with (
-                patch.dict(cls.__init__.__globals__, {"configure_yfinance": Mock()}),
-                patch("yfinance.download", return_value=frame) as download,
-            ):
-                service = cls(cache=cache)
-                first = service.get_stock_stats_indicators_window(
-                    "AAPL", "close_10_ema", "2025-08-01", 3
-                )
-                cached = service.get_stock_stats_indicators_window(
-                    "AAPL", "close_10_ema", "2025-08-01", 3
-                )
-            self.assertEqual(first, cached)
-            self.assertEqual(
-                download.call_count, 2
-            )  # window and shared 15-year price history
-            self.assertEqual(len(list(cache.context.root.glob("*.csv"))), 2)
 
 
 class MCPTests(unittest.IsolatedAsyncioTestCase):

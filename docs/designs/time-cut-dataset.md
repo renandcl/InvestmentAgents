@@ -1086,7 +1086,7 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 #### 31. `mcp-servers/yfin-market-data-server/main.py`, `mcp-servers/yfin-market-data-server/services/yfin_service.py`, `mcp-servers/stockstats-market-data-server/main.py`, `mcp-servers/stockstats-market-data-server/services/stockstats_service.py`, `mcp-servers/stockstats-market-data-server/services/stockstats_utils.py` (Modify); `runtime/providers/cache.py` (Modify)
 
 *   **Type / Scope**: MCP servers.
-*   **Proposed Changes**: Tools call `serve` over the frozen `prices` records as the tool table states. stockstats computes indicators from those unrounded bars. Delete `configure_yfinance` from `runtime/providers/cache.py`.
+*   **Proposed Changes**: Tools call `serve` over the frozen `prices` records as the tool table states. stockstats computes indicators from those unrounded bars, and `stockstats_utils.py` is deleted. Servers open their copy with `FrozenCopy.for_provider`, and `FrozenCopy.owns` compares tickers. Delete `configure_yfinance` from `runtime/providers/cache.py`.
 
 #### 32. `tests/test_time_cut_sources.py` (Create) and `tests/test_provider_isolation.py` (Modify)
 
