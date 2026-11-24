@@ -190,7 +190,7 @@ def serve(copy: FrozenCopy, query: str, start_date: str, end_date: str) -> str:
         copy.miss(TOOL, arguments, window.miss_reason)
     words = terms(query)
     if not words:
-        return copy.miss(TOOL, arguments, "no_usable_terms")
+        return copy.miss(TOOL, arguments, "no_usable_terms", window.notes)
     bonus = int(bool(words & terms(TICKER_QUERIES.get(copy.binding.ticker, ""))))
     scored = []
     for record in copy.window(SOURCE, window):
@@ -199,7 +199,7 @@ def serve(copy: FrozenCopy, query: str, start_date: str, end_date: str) -> str:
         if score:
             scored.append((score, record))
     if not scored:
-        return copy.miss(TOOL, arguments, "no_term_overlap")
+        return copy.miss(TOOL, arguments, "no_term_overlap", window.notes)
     scored.sort(key=lambda item: item[1].id)
     scored.sort(key=lambda item: (item[0], item[1].public_at), reverse=True)
     entries = [

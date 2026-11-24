@@ -98,7 +98,7 @@ def serve(copy: FrozenCopy, ticker: str, start_date: str, end_date: str) -> str:
         copy.miss(TOOL, arguments, window.miss_reason)
     articles = copy.window(SOURCE, window)[:RECORD_CAP]
     if not articles:
-        return copy.miss(TOOL, arguments, "no_records")
+        return copy.miss(TOOL, arguments, "no_records", window.notes)
     entries = [
         f"### {entry.get('headline', '')} ({record.public_at:%Y-%m-%d %H:%M} UTC)\n"
         f"Source: {entry.get('source', '')}\n{entry.get('summary', '')}\n"
