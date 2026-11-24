@@ -15,7 +15,12 @@ from stockstats import wrap
 
 from runtime.core.context import REPO_ROOT, RunConfig
 from runtime.providers.dataset import FrozenCopy, resolve_copy
-from runtime.providers.timecut import CLAMP_NOTE, format_instant, public_at_from_date
+from runtime.providers.timecut import (
+    CLAMP_NOTE,
+    LOOKBACK_NOTE,
+    format_instant,
+    public_at_from_date,
+)
 
 DAY = "2026-01-09"
 LAST = "2026-01-08"
@@ -95,7 +100,13 @@ def insider_records():
                 {"filingDate": filed, "name": name},
             )
             for i, (filed, name) in enumerate(
-                (("2025-12-01", "outside window"), (LAST, "kept"), (DAY, LATE))
+                (
+                    ("2025-12-01", "outside window"),
+                    ("2025-12-09", "day 31"),
+                    ("2025-12-10", "first day"),
+                    (LAST, "kept"),
+                    (DAY, LATE),
+                )
             )
         ],
         "insider_sentiment": [
@@ -317,12 +328,35 @@ class TimeCutSourceTests(unittest.TestCase):
                 self.assertNotIn(DAY + " |", text)
                 self.assertNotIn(DAY + ":", text)
                 if reason:
-                    self.assertEqual(text, f"No data available ({reason}).")
-                    self.assertEqual(self.misses(), [*before, reason])
+                    self.assertTrue(text.endswith(f"No data available ({reason})."))
+                    self.assertEqual(self.misses()[-1], reason)
+                    self.assertGreater(len(self.misses()), len(before))
                     continue
                 self.assertTrue(text.startswith(note), text[:80])
                 self.assertIn(present, text)
                 self.assertEqual(self.misses(), before)
+
+    def test_insider_window_is_30_filing_dates_and_empty_replies_keep_notes(self):
+        insiders = load_service("finnhub-fundamentals-data-server")
+        text = insiders.serve_transactions(self.copy, "AAPL", DAY)
+        self.assertIn("filed from 2025-12-10 to 2026-01-08", text)
+        self.assertIn("Insider: first day", text)
+        self.assertNotIn("Insider: day 31", text)
+        earlier = insiders.serve_transactions(self.copy, "AAPL", "2026-01-01")
+        self.assertTrue(earlier.startswith(LOOKBACK_NOTE.format(day="2025-12-10")))
+        self.assertEqual(self.misses()[-1], "before_lookback")
+        edgar = load_service("edgar-fundamentals-data-server").serve
+        empty = edgar(
+            self.copy,
+            "get_edgar_income_statement",
+            "edgar_income",
+            "AAPL",
+            "annual",
+            DAY,
+        )
+        self.assertEqual(
+            empty, CLAMP_NOTE.format(day=LAST) + "\nNo data available (no_records)."
+        )
 
     def test_market_table_rounds_and_indicators_use_unrounded_bars(self):
         market = load_service("yfin-market-data-server").serve

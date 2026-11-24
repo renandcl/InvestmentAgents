@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -129,7 +129,14 @@ class FrozenCopy:
         data = json.loads((self.folder / f"{source}.json").read_text("utf-8"))
         return [record_from_dict(item) for item in data["records"]]
 
-    def miss(self, tool: str, arguments: Mapping[str, Any], reason: str) -> str:
+    def miss(
+        self,
+        tool: str,
+        arguments: Mapping[str, Any],
+        reason: str,
+        notes: Sequence[str] = (),
+    ) -> str:
+        """Log a request the copy cannot answer; keep any clamp notes in the reply."""
         line = {
             "tool": tool,
             "arguments": dict(arguments),
@@ -138,4 +145,4 @@ class FrozenCopy:
         }
         with self.misses.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(line, sort_keys=True) + "\n")
-        return f"No data available ({reason})."
+        return "\n".join([*notes, f"No data available ({reason})."])

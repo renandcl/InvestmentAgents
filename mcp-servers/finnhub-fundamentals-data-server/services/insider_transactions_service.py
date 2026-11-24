@@ -12,6 +12,7 @@ from runtime.providers.timecut import (
     NEW_YORK,
     Record,
     admit,
+    clamp,
     clamp_date,
     last_admitted_date,
     parse_instant,
@@ -92,12 +93,18 @@ EXPLANATION = "The change field reflects the variation in share count—here a n
 
 
 def serve(copy: FrozenCopy, ticker: str, curr_date: str) -> str:
-    """Transactions filed in the 30 days through curr_date, newest filing first."""
+    """Transactions filed on the 30 New York dates ending at curr_date, newest first."""
     arguments = {"ticker": ticker, "curr_date": curr_date}
     if not copy.owns(ticker):
         return copy.miss(TOOL, arguments, "other_ticker")
     day, notes = clamp_date(date.fromisoformat(curr_date), copy.binding.cutoff)
-    start = day - timedelta(days=LOOKBACK_DAYS)
+    window = clamp(
+        day - timedelta(days=LOOKBACK_DAYS - 1), day, copy.binding.cutoff, LOOKBACK_DAYS
+    )
+    notes = (*notes, *window.notes)
+    if window.miss_reason:
+        copy.miss(TOOL, arguments, window.miss_reason)
+    start = window.start
     rows = sorted(
         (
             record
@@ -109,7 +116,7 @@ def serve(copy: FrozenCopy, ticker: str, curr_date: str) -> str:
         reverse=True,
     )[:RECORD_CAP]
     if not rows:
-        return copy.miss(TOOL, arguments, "no_records")
+        return copy.miss(TOOL, arguments, "no_records", notes)
     entries = [
         f"### Filing Date: {row.get('filingDate', '')}, Insider: {row.get('name', '')}\n"
         f"Change: {row.get('change', '')}\n"

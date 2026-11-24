@@ -62,7 +62,7 @@ def serve(
     )
     earliest = day - timedelta(days=look_back_days)
     if not bars or date.fromisoformat(bars[-1].id) < earliest:
-        return copy.miss(TOOL, arguments, "no_records")
+        return copy.miss(TOOL, arguments, "no_records", notes)
     frame = pd.DataFrame(
         [
             {"date": bar.id, **{k.lower(): v for k, v in bar.payload.items()}}

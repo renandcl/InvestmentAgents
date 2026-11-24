@@ -260,7 +260,7 @@ def serve(
         and record.payload["Publish Date"] <= day.isoformat()
     ]
     if not records:
-        return copy.miss(tool, arguments, "no_records")
+        return copy.miss(tool, arguments, "no_records", notes)
     latest = max(
         records,
         key=lambda record: (

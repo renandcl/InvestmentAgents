@@ -105,7 +105,7 @@ def serve(copy: FrozenCopy, ticker: str, curr_date: str) -> str:
         and record.id >= first
     ]
     if not months:
-        return copy.miss(TOOL, arguments, "no_records")
+        return copy.miss(TOOL, arguments, "no_records", notes)
     entry = max(months, key=lambda record: record.id).payload
     return "\n".join(
         [
