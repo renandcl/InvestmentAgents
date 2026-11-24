@@ -207,20 +207,6 @@ class CacheTests(unittest.TestCase):
                 "get_news",
                 "company_news",
             ),
-            (
-                "finnhub-fundamentals-data-server",
-                "insider_sentiment_service.py",
-                "FinnhubInsiderSentimentService",
-                "get_insider_sentiment",
-                "stock_insider_sentiment",
-            ),
-            (
-                "finnhub-fundamentals-data-server",
-                "insider_transactions_service.py",
-                "FinnhubInsiderTransactionsService",
-                "get_insider_transactions",
-                "stock_insider_transactions",
-            ),
         ):
             module = runpy.run_path(
                 str(REPO_ROOT / "mcp-servers" / provider / "services" / file)

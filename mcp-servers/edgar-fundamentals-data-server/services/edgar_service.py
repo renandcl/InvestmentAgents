@@ -6,7 +6,7 @@ import os
 from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import requests
 
@@ -14,9 +14,14 @@ from runtime.providers.capture import read_slice, slice_finished, write_slice
 from runtime.providers.timecut import (
     NEW_YORK,
     Record,
+    admit,
+    clamp_date,
     parse_instant,
     public_at_from_date,
 )
+
+if TYPE_CHECKING:
+    from runtime.providers.dataset import FrozenCopy
 
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
@@ -239,20 +244,23 @@ DESCRIPTIONS = {
 }
 
 
-def latest_statement(
-    companyfacts: dict[str, Any], source: str, ticker: str, freq: str, curr_date: str
+def serve(
+    copy: FrozenCopy, tool: str, source: str, ticker: str, freq: str, curr_date: str
 ) -> str:
-    """The latest 10-K (annual) or 10-Q (quarterly) statement filed on or before curr_date."""
+    """The latest admitted 10-K (annual) or 10-Q (quarterly) filed by curr_date."""
+    arguments = {"ticker": ticker, "freq": freq, "curr_date": curr_date}
+    if not copy.owns(ticker):
+        return copy.miss(tool, arguments, "other_ticker")
+    day, notes = clamp_date(date.fromisoformat(curr_date), copy.binding.cutoff)
     records = [
         record
-        for record in statements(companyfacts)[0]
-        if record.source == source
+        for record in copy.records(source)
+        if admit(record.public_at, copy.binding.cutoff)
         and record.id.startswith(f"{freq}|")
-        and record.payload["Publish Date"] <= curr_date
+        and record.payload["Publish Date"] <= day.isoformat()
     ]
-    name = DESCRIPTIONS[source]
     if not records:
-        return f"No {freq} {name} available for {ticker} on or before {curr_date}."
+        return copy.miss(tool, arguments, "no_records")
     latest = max(
         records,
         key=lambda record: (
@@ -261,9 +269,15 @@ def latest_statement(
         ),
     )
     lines = "\n".join(f"{field}: {value}" for field, value in latest.payload.items())
-    return (
-        f"## {freq} {name} for {ticker} filed on {latest.payload['Publish Date']}:\n"
-        + lines
-        + "\n\nValues are US GAAP facts as reported in the SEC filing, in USD"
-        " (per-share values in USD per share, share counts in shares)."
+    name = DESCRIPTIONS[source]
+    heading = f"## {freq} {name} for {copy.binding.ticker} filed on {latest.payload['Publish Date']}:"
+    return "\n".join(
+        [
+            *notes,
+            heading,
+            lines,
+            "",
+            "Values are US GAAP facts as reported in the SEC filing, in USD"
+            " (per-share values in USD per share, share counts in shares).",
+        ]
     )

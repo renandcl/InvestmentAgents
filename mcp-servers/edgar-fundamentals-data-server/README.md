@@ -1,9 +1,9 @@
 # EDGAR Fundamentals Data Server
 
 Serves balance sheets, cash flows and income statements from SEC EDGAR
-[XBRL company facts](https://www.sec.gov/search-filings/edgar-application-programming-interfaces). SEC asks
-automated clients to identify themselves, so copy `.env.example` to `.env` and set `SEC_USER_AGENT` to a name and
-contact address.
+[XBRL company facts](https://www.sec.gov/search-filings/edgar-application-programming-interfaces). The tools read only
+the run's frozen study copy and never call SEC. Only `capture.py` calls SEC, which asks automated clients to identify
+themselves, so copy `.env.example` to `.env` and set `SEC_USER_AGENT` to a name and contact address before a capture.
 
 ## Tools
 
@@ -12,7 +12,8 @@ contact address.
 ### get_edgar_income_statement
 
 Each takes `ticker`, `freq` (`annual` for 10-K, `quarterly` for 10-Q) and `curr_date`, and returns the latest
-statement filed on or before `curr_date`.
+admitted statement filed on or before `curr_date`, an inclusive New York date. A `curr_date` after the run's cutoff
+is limited to the last admitted date, and the output says so.
 
 ## Study dataset capture
 

@@ -3,7 +3,6 @@
 import io
 import json
 import queue
-import runpy
 import threading
 import unittest
 from pathlib import Path
@@ -18,7 +17,7 @@ from test_run_lifecycle import ReportingAgent
 import main
 from agents.hooks.contracts import ContractError
 from agents.hooks.specs import AGENT_SPECS
-from runtime.core.context import REPO_ROOT, MemoryMode, RunConfig
+from runtime.core.context import MemoryMode, RunConfig
 from runtime.core.errors import (
     InvalidRunConfig,
     RunExecutionError,
@@ -28,7 +27,6 @@ from runtime.core.errors import (
 )
 from runtime.execution.lifecycle import create_run
 from runtime.memory.client import RunMemory
-from runtime.providers.cache import RunCache
 from runtime.store.report import REPORT_AGENT_ORDER, render_report
 
 
@@ -127,44 +125,6 @@ class ReviewUnitTests(unittest.TestCase):
             ],
         )
         self.assertEqual(headers[-1], "## Investment Manager Report")
-
-    def test_finnhub_empty_responses_normalize_and_bad_responses_never_cache(self):
-        namespace = runpy.run_path(
-            str(
-                REPO_ROOT
-                / "mcp-servers/finnhub-fundamentals-data-server/services/insider_transactions_service.py"
-            )
-        )
-        cls = namespace["FinnhubInsiderTransactionsService"]
-        for index, response in enumerate(
-            ({}, {"data": None}, {"data": []}, {"data": {}}, {"data": [None]}, [])
-        ):
-            with self.subTest(response=response):
-                service = cls.__new__(cls)
-                service.cache = RunCache.for_run(
-                    self.runtime, "finnhub-fundamentals-data-server"
-                )
-                service.client = Mock()
-                service.client.stock_insider_transactions.return_value = response
-                ticker = f"FIXTURE{index}"
-                key = service.cache.key(
-                    "insider_transactions",
-                    {
-                        "ticker": ticker,
-                        "before": "2025-07-21",
-                        "current_date": "2025-08-20",
-                    },
-                )
-                if index < 3:
-                    first = service.get_insider_transactions(ticker, "2025-08-20", 30)
-                    second = service.get_insider_transactions(ticker, "2025-08-20", 30)
-                    self.assertEqual(first, second)
-                    self.assertEqual(service.cache.read_json(key)["data"], [])
-                    service.client.stock_insider_transactions.assert_called_once()
-                else:
-                    with self.assertRaises(ValueError):
-                        service.get_insider_transactions(ticker, "2025-08-20", 30)
-                    self.assertIsNone(service.cache.read_json(key))
 
     def test_memory_deadline_is_configurable_and_timeout_aborts_owned_worker(self):
         runtime = create_run(

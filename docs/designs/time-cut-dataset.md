@@ -1100,7 +1100,7 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 #### 33. `mcp-servers/edgar-fundamentals-data-server/main.py`, `mcp-servers/edgar-fundamentals-data-server/services/statements_service.py`, `mcp-servers/finnhub-fundamentals-data-server/main.py`, `mcp-servers/finnhub-fundamentals-data-server/services/insider_transactions_service.py`, `mcp-servers/finnhub-fundamentals-data-server/services/insider_sentiment_service.py` (Modify)
 
 *   **Type / Scope**: MCP servers.
-*   **Proposed Changes**: Tools call `serve` as the tool table states, and the two insider tool descriptions are updated. The EDGAR server's three tools serve the `edgar_*` records instead of fetching live.
+*   **Proposed Changes**: Tools call `serve` as the tool table states, and the two insider tool descriptions are updated. The EDGAR server's three tools serve the `edgar_*` records instead of fetching live. The live service classes and `statements_service.py` are removed; `insider_transactions` lists filings newest first.
 
 
 #### 34. `agents/analysts/fundamentals_analyst/agent.py` (Modify)

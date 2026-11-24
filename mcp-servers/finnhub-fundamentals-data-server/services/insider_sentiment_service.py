@@ -1,21 +1,25 @@
 from __future__ import annotations
 
 import os
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import finnhub
-from dateutil.relativedelta import relativedelta
 
-from runtime.providers.cache import service_cache
 from runtime.providers.capture import read_slice, slice_finished, write_slice
-from runtime.providers.timecut import Record, parse_instant, public_at_from_date
+from runtime.providers.timecut import (
+    NEW_YORK,
+    Record,
+    admit,
+    clamp_date,
+    parse_instant,
+    public_at_from_date,
+)
 
 if TYPE_CHECKING:
-    from runtime.providers.cache import RunCache
+    from runtime.providers.dataset import FrozenCopy
 
-FINNHUB_API_KEY = os.getenv("FINNHUB_API_KEY")
 SOURCE = "insider_sentiment"
 HISTORY_DAYS = 124
 
@@ -81,59 +85,35 @@ def coverage(request: dict[str, Any], raw: Path) -> dict[str, dict[str, Any]]:
     return entries
 
 
-class FinnhubInsiderSentimentService:
-    def __init__(self, *, cache: RunCache | None = None) -> None:
-        self.cache = service_cache("finnhub-fundamentals-data-server", cache)
-        self.client = finnhub.Client(api_key=FINNHUB_API_KEY)
+TOOL = "get_insider_sentiment"
+RECENT_MONTHS = 3
 
-    def get_insider_sentiment(
-        self,
-        ticker: str,
-        curr_date: str,
-        look_back_days: int,
-    ) -> str:
-        """
-        Retrieve insider sentiment data about a company within a time frame
 
-        Args
-            ticker (str): ticker for the company you are interested in
-            start_date (str): Start date in yyyy-mm-dd format
-            end_date (str): End date in yyyy-mm-dd format
-        Returns
-            str: dataframe containing the insider sentiment of the company in the time frame
-
-        """
-
-        date_obj = datetime.strptime(curr_date, "%Y-%m-%d")
-        before = date_obj - relativedelta(days=look_back_days)
-        before = before.strftime("%Y-%m-%d")
-
-        key = self.cache.key(
-            "insider_sentiment",
-            {"ticker": ticker, "before": before, "current_date": curr_date},
-        )
-        json_data = self.cache.read_json(key)
-        if json_data is None:
-            json_data = self.client.stock_insider_sentiment(
-                ticker,
-                before,
-                curr_date,
-            )
-
-            self.cache.write_json(key, json_data)
-
-        if len(json_data["data"]) == 0:
-            return "No insider sentiment data available for this company."
-
-        result_str = ""
-        for entry in json_data["data"]:
-            result_str += (
-                f"### {entry['year']}-{entry['month']}:\n"
-                f"Change: {entry['change']}\n"
-                f"Monthly Share Purchase Ratio: {entry['mspr']}\n\n"
-            )
-        return (
-            f"## {ticker} Insider Sentiment Data for {before} to {curr_date}:\n"
-            + result_str
-            + "The change field refers to the net buying/selling from all insiders' transactions. The mspr field refers to monthly share purchase ratio."
-        )
+def serve(copy: FrozenCopy, ticker: str, curr_date: str) -> str:
+    """The latest admitted month with a row, at most three months before curr_date."""
+    arguments = {"ticker": ticker, "curr_date": curr_date}
+    if not copy.owns(ticker):
+        return copy.miss(TOOL, arguments, "other_ticker")
+    day, notes = clamp_date(date.fromisoformat(curr_date), copy.binding.cutoff)
+    index = day.year * 12 + day.month - 1 - RECENT_MONTHS
+    first = f"{index // 12:04d}-{index % 12 + 1:02d}"
+    months = [
+        record
+        for record in copy.records(SOURCE)
+        if admit(record.public_at, copy.binding.cutoff)
+        and record.public_at.astimezone(NEW_YORK).date() <= day
+        and record.id >= first
+    ]
+    if not months:
+        return copy.miss(TOOL, arguments, "no_records")
+    entry = max(months, key=lambda record: record.id).payload
+    return "\n".join(
+        [
+            *notes,
+            f"## {copy.binding.ticker} insider sentiment for {entry['year']}-{entry['month']:02d}:",
+            f"Change: {entry['change']}",
+            f"Monthly Share Purchase Ratio: {entry['mspr']}",
+            "",
+            "The change field refers to the net buying/selling from all insiders' transactions. The mspr field refers to monthly share purchase ratio.",
+        ]
+    )

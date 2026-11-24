@@ -12,31 +12,28 @@ provider_context("finnhub-fundamentals-data-server")
 from mcp.server.fastmcp import FastMCP
 
 from models import InsiderSentimentParameters, InsiderTransactionsParameters
-from services import FinnhubInsiderSentimentService, FinnhubInsiderTransactionsService
+from runtime.providers.dataset import FrozenCopy
+from services import serve_sentiment, serve_transactions
 
 mcp = FastMCP("finnhub-fundamental-data")
-finnhub_insider_transactions_service = FinnhubInsiderTransactionsService()
-finnhub_insider_sentiment_service = FinnhubInsiderSentimentService()
+copy = FrozenCopy.for_provider("finnhub-fundamentals-data-server")
 
 
 @mcp.tool()
 async def get_insider_sentiment(ticker: str, curr_date: str) -> str:
     """
-    Retrieve insider sentiment information about a company (retrieved from public SEC information) for the past 30 days
+    Retrieve a company's latest monthly insider sentiment (from public SEC information)
 
     Args:
         ticker: ticker symbol for the company
-        curr_date: current date of you are trading at (yyyy-mm-dd)
+        curr_date: latest date to include (yyyy-mm-dd), an inclusive New York date
 
     Returns:
-        str: a report of the sentiment in the past 30 days starting at curr_date
+        str: the latest admitted month with data, at most three months before curr_date
     """
     try:
         params = InsiderSentimentParameters(ticker=ticker, curr_date=curr_date)
-        data_sentiment = finnhub_insider_sentiment_service.get_insider_sentiment(
-            params.ticker, params.curr_date, 30
-        )
-        return data_sentiment
+        return serve_sentiment(copy, params.ticker, params.curr_date)
     except Exception as e:
         return f"Error: {str(e)}"
 
@@ -44,21 +41,18 @@ async def get_insider_sentiment(ticker: str, curr_date: str) -> str:
 @mcp.tool()
 async def get_insider_transactions(ticker: str, curr_date: str) -> str:
     """
-    Retrieve insider transaction information about a company (retrieved from public SEC information) for the past 30 days
+    Retrieve insider transactions of a company (from public SEC information) filed in the past 30 days
 
     Args:
         ticker: ticker symbol
-        curr_date: current date you are trading at (yyyy-mm-dd)
+        curr_date: last filing date to include (yyyy-mm-dd), an inclusive New York date
 
     Returns:
-        str: a report of the company's insider transactions/trading information in the past 30 days
+        str: insider transactions whose filing date falls in the 30 days through curr_date
     """
     try:
         params = InsiderTransactionsParameters(ticker=ticker, curr_date=curr_date)
-        data_trans = finnhub_insider_transactions_service.get_insider_transactions(
-            params.ticker, params.curr_date, 30
-        )
-        return data_trans
+        return serve_transactions(copy, params.ticker, params.curr_date)
     except Exception as e:
         return f"Error: {str(e)}"
 

@@ -1,27 +1,26 @@
 from __future__ import annotations
 
 import os
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import finnhub
-from dateutil.relativedelta import relativedelta
 
-from runtime.providers.cache import service_cache
 from runtime.providers.capture import fetch_windows, read_windows, window_coverage
 from runtime.providers.timecut import (
     NEW_YORK,
     Record,
+    admit,
+    clamp_date,
     last_admitted_date,
     parse_instant,
     public_at_from_date,
 )
 
 if TYPE_CHECKING:
-    from runtime.providers.cache import RunCache
+    from runtime.providers.dataset import FrozenCopy
 
-FINNHUB_API_KEY = os.getenv("FINNHUB_API_KEY")
 SOURCE = "insider_transactions"
 LOOKBACK_DAYS = 30
 INSIDER_PAGE_MAX: int | None = None
@@ -87,68 +86,45 @@ def coverage(request: dict[str, Any], raw: Path) -> dict[str, dict[str, Any]]:
     }
 
 
-class FinnhubInsiderTransactionsService:
-    def __init__(self, *, cache: RunCache | None = None) -> None:
-        self.cache = service_cache("finnhub-fundamentals-data-server", cache)
-        self.client = finnhub.Client(api_key=FINNHUB_API_KEY)
+TOOL = "get_insider_transactions"
+RECORD_CAP = 100
+EXPLANATION = "The change field reflects the variation in share count—here a negative number indicates a reduction in holdings—while share specifies the total number of shares involved. The transactionPrice denotes the per-share price at which the trade was executed, and transactionDate marks when the transaction occurred. The name field identifies the insider making the trade, and transactionCode (e.g., S for sale) clarifies the nature of the transaction. FilingDate records when the transaction was officially reported, and the unique id links to the specific SEC filing, as indicated by the source. Additionally, the symbol ties the transaction to a particular company, isDerivative flags whether the trade involves derivative securities, and currency notes the currency context of the transaction."
 
-    def get_insider_transactions(
-        self,
-        ticker: str,
-        curr_date: str,
-        look_back_days: int,
-    ) -> str:
-        date_obj = datetime.strptime(curr_date, "%Y-%m-%d")
-        before = date_obj - relativedelta(days=look_back_days)
-        before = before.strftime("%Y-%m-%d")
 
-        key = self.cache.key(
-            "insider_transactions",
-            {"ticker": ticker, "before": before, "current_date": curr_date},
-        )
-        json_data = self.cache.read_json(key)
-        if json_data is None:
-            json_data = self.client.stock_insider_transactions(
-                ticker,
-                before,
-                curr_date,
-            )
-            if not isinstance(json_data, dict):
-                raise ValueError("Invalid insider transaction response")
-            data = json_data.get("data")
-            if data is None:
-                data = []
-            if not isinstance(data, list) or any(
-                not isinstance(item, dict) for item in data
-            ):
-                raise ValueError("Invalid insider transaction records")
-            json_data = dict(json_data, data=data)
-            self.cache.write_json(key, json_data)
-
-        if len(json_data.get("data", [])) == 0:
-            return "No insider transaction data available for this company."
-
-        result_str = ""
-        seen_ids = set()
-        for entry in json_data.get("data", []):
-            entry_id = entry.get("id")
-            if entry_id and entry_id not in seen_ids:
-                result_str += (
-                    f"### Filing Date: {entry.get('filingDate', '')}, Insider: {entry.get('name', '')}\n"
-                    f"Change: {entry.get('change', '')}\n"
-                    f"Shares: {entry.get('share', '')}\n"
-                    f"Transaction Price: {entry.get('transactionPrice', '')}\n"
-                    f"Transaction Code: {entry.get('transactionCode', '')}\n"
-                    f"Transaction Date: {entry.get('transactionDate', '')}\n"
-                    f"Symbol: {entry.get('symbol', '')}\n"
-                    f"Is Derivative: {entry.get('isDerivative', '')}\n"
-                    f"Currency: {entry.get('currency', '')}\n"
-                    f"Source: {entry.get('source', '')}\n"
-                    f"SEC Filing ID: {entry_id}\n\n"
-                )
-                seen_ids.add(entry_id)
-        return (
-            f"## {ticker} insider transactions from {before} to {curr_date}:\n"
-            + result_str
-            + "The change field reflects the variation in share count—here a negative number indicates a reduction in holdings—while share specifies the total number of shares involved. The transactionPrice denotes the per-share price at which the trade was executed, and transactionDate marks when the transaction occurred. The name field identifies the insider making the trade, and transactionCode (e.g., S for sale) clarifies the nature of the transaction. FilingDate records when the transaction was officially reported, and the unique id links to the specific SEC filing, as indicated by the source. Additionally, the symbol ties the transaction to a particular company, isDerivative flags whether the trade involves derivative securities, and currency notes the currency context of the transaction."
-        )
+def serve(copy: FrozenCopy, ticker: str, curr_date: str) -> str:
+    """Transactions filed in the 30 days through curr_date, newest filing first."""
+    arguments = {"ticker": ticker, "curr_date": curr_date}
+    if not copy.owns(ticker):
+        return copy.miss(TOOL, arguments, "other_ticker")
+    day, notes = clamp_date(date.fromisoformat(curr_date), copy.binding.cutoff)
+    start = day - timedelta(days=LOOKBACK_DAYS)
+    rows = sorted(
+        (
+            record
+            for record in copy.records(SOURCE)
+            if admit(record.public_at, copy.binding.cutoff)
+            and start.isoformat() <= record.payload["filingDate"] <= day.isoformat()
+        ),
+        key=lambda record: (record.payload["filingDate"], record.id),
+        reverse=True,
+    )[:RECORD_CAP]
+    if not rows:
+        return copy.miss(TOOL, arguments, "no_records")
+    entries = [
+        f"### Filing Date: {row.get('filingDate', '')}, Insider: {row.get('name', '')}\n"
+        f"Change: {row.get('change', '')}\n"
+        f"Shares: {row.get('share', '')}\n"
+        f"Transaction Price: {row.get('transactionPrice', '')}\n"
+        f"Transaction Code: {row.get('transactionCode', '')}\n"
+        f"Transaction Date: {row.get('transactionDate', '')}\n"
+        f"Symbol: {row.get('symbol', '')}\n"
+        f"Is Derivative: {row.get('isDerivative', '')}\n"
+        f"Currency: {row.get('currency', '')}\n"
+        f"Source: {row.get('source', '')}\n"
+        f"SEC Filing ID: {row.get('id', '')}\n"
+        for row in (record.payload for record in rows)
+    ]
+    heading = (
+        f"## {copy.binding.ticker} insider transactions filed from {start} to {day}:"
+    )
+    return "\n".join([*notes, heading, *entries, EXPLANATION])
