@@ -387,6 +387,13 @@ DuckDuckGo's arguments (`query`, `start_date`, `end_date`).
     matches every article in the ticker pool. Results rank by matched words, then
     newest, then `id`.
 *   Output holds the headline, source domain, time and URL.
+*   GDELT asks for at most one request every 5 seconds, and blocks persist while a
+    client keeps retrying. Capture waits 6 seconds before each request. A 429, or a 200
+    without `articles`, writes a 30-minute `throttled-until` marker that stops every GDELT
+    request of the capture, leaving the slice for a resumed capture. Other errors retry
+    after 30 and 60 seconds.
+*   News is optional. An uncaptured window still meets its coverage rule and is
+    reported as unreachable; its tool replies add a note and record `news_unreachable`.
 
 #### Component 5: Frozen dataset reader (`runtime/providers/dataset.py`, new)
 
@@ -406,6 +413,7 @@ and removing a leading `$`. The returned text for a miss is "no data available",
 | `no_usable_terms` | The GDELT search terms have no usable word. | no data available |
 | `no_term_overlap` | The GDELT search terms match no headline. | no data available |
 | `invalid_window` | The requested start is after the requested end. | no data available |
+| `news_unreachable` | Part of the GDELT news for the date was not captured. | The articles the copy holds, with a note |
 | `source_missing` | The copy was built before the tool's source existed (spec 008). | no data available |
 
 #### Component 6: Extractor (`utils/extract_dataset.py`, new command)

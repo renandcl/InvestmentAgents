@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import Mock, patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 import pandas as pd
 
@@ -571,13 +571,27 @@ class NewsCaptureTests(unittest.TestCase):
             patch.object(
                 service,
                 "urlopen",
-                side_effect=[URLError("refused"), *[IncompleteRead(b"")] * 4] * 2,
+                side_effect=[URLError("refused"), *[IncompleteRead(b"")] * 2] * 2,
             ),
         ):
             service.fetch(self.request, self.raw)
         entry = service.coverage(self.request, self.raw)["2026-01-09"]["gdelt_news"]
         self.assertFalse(entry["reachable"])
-        self.assertFalse(entry["coverage_rule_met"])
+        self.assertTrue(entry["coverage_rule_met"])
+
+    def test_gdelt_throttle_stops_requests_until_the_cooldown_ends(self) -> None:
+        service = load_service("gdelt_throttle_capture", GDELT_PATH)
+        refused = HTTPError("url", 429, "Too Many Requests", {}, None)
+        with (
+            patch.object(service.time, "sleep"),
+            patch.object(service, "urlopen", side_effect=[refused]) as urlopen,
+        ):
+            service.fetch(self.request, self.raw)
+            service.fetch(self.request, self.raw)
+        self.assertEqual(urlopen.call_count, 1)
+        self.assertTrue((self.raw.parent / service.THROTTLE_MARKER).exists())
+        entry = service.coverage(self.request, self.raw)["2026-01-09"]["gdelt_news"]
+        self.assertFalse(entry["reachable"])
 
 
 REDDIT_PATH = "mcp-servers/reddit-news-data-server/services/reddit_news_service.py"

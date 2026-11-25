@@ -30,6 +30,10 @@ acceptance criteria.
   vendor keys.
 - TC-005: GDELT replaces DuckDuckGo as the general news source, with one request per
   candidate date and pool. Agent search terms match the frozen pool and never reach GDELT.
+  Capture waits 6 seconds before each request, under GDELT's limit of one every 5. A 429
+  or empty reply stops GDELT requests for 30 minutes and leaves the slice for a resumed
+  capture. GDELT is optional: an uncaptured window keeps its date in the study, and its
+  tool replies carry a note and record a `news_unreachable` miss.
 - TC-006: Tool date arguments stay in the schemas. Out-of-range dates are clamped, and the
   tool output says so.
 - TC-007: A request the copy cannot fully answer is recorded as a miss with a reason, and

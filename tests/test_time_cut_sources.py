@@ -95,11 +95,12 @@ def statement_records(source):
 CUTOFF = "2026-01-09T05:00:00Z"
 AFTER = "2026-01-09T05:00:01Z"
 COVERAGE = {
+    "gdelt_news": {"reachable": True},
     "reddit_posts": {
         "subreddits": {
             name: {"reached": True, "truncated": False} for name in SUBREDDITS
         }
-    }
+    },
 }
 
 
@@ -483,6 +484,15 @@ class TimeCutSourceTests(unittest.TestCase):
                 "### Inflation cools",
             ],
         )
+
+    def test_gdelt_notes_and_logs_uncaptured_news(self):
+        gdelt = load_service("gdelt-news-data-server").serve
+        coverage = {"gdelt_news": {"reachable": False}}
+        with patch.object(FrozenCopy, "coverage", return_value=coverage):
+            text = gdelt(self.copy, "Apple earnings", "2026-01-05", LAST)
+        self.assertIn("not captured", text)
+        self.assertIn("### Apple earnings beat estimates", text)
+        self.assertEqual(self.misses(), ["news_unreachable"])
 
     def test_form4_explains_codes_and_numbers_footnotes(self):
         edgar = load_service("edgar-fundamentals-data-server")
