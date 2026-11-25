@@ -11,7 +11,7 @@ provider_context("edgar-fundamentals-data-server")
 
 from mcp.server.fastmcp import FastMCP
 
-from models import EdgarFinancialsParameters
+from models import EdgarFinancialsParameters, InsiderTransactionsParameters
 from runtime.providers.dataset import FrozenCopy
 from services import serve, serve_transactions
 
@@ -95,7 +95,8 @@ async def get_insider_transactions(ticker: str, curr_date: str) -> str:
         str: each filing's transaction lines with their codes explained and footnotes
     """
     try:
-        return serve_transactions(copy, ticker, curr_date)
+        params = InsiderTransactionsParameters(ticker=ticker, curr_date=curr_date)
+        return serve_transactions(copy, params.ticker, params.curr_date)
     except Exception as e:
         return f"Error: {str(e)}"
 

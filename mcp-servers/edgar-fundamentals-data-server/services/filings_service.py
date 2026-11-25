@@ -2,32 +2,25 @@
 
 from __future__ import annotations
 
-import os
-import time
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from xml.etree import ElementTree
 
-import requests
-
 from runtime.providers.capture import read_slice, slice_finished, write_slice
-from runtime.providers.timecut import Record, clamp, clamp_date, parse_instant
+from runtime.providers.timecut import Record, clamp, clamp_date
+
+from . import sec
 
 if TYPE_CHECKING:
     from runtime.providers.dataset import FrozenCopy
 
-SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
-ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{folder}/{name}"
-SUBMISSIONS_SLICE = "submissions"
 INSIDER_FORMS = ("4", "4/A")
 SOURCE = "form4_transactions"
 TOOL = "get_insider_transactions"
-LOOKBACK_DAYS = 30
-PAUSE_SECONDS = 0.12
 RECORD_CAP = 100
 CODES = {
-    "A": "grant or award",
+    "A": "grant or award, not a purchase",
     "C": "conversion of a derivative",
     "D": "disposition to the issuer",
     "E": "expiration of a short derivative",
@@ -38,9 +31,9 @@ CODES = {
     "J": "other acquisition or disposition",
     "K": "equity swap",
     "L": "small acquisition",
-    "M": "exercise or conversion of a derivative",
+    "M": "RSU vesting or option exercise, not a purchase",
     "O": "exercise of an out-of-the-money derivative",
-    "P": "open-market purchase",
+    "P": "open-market purchase, the only buying code",
     "S": "open-market sale",
     "U": "disposition in a change-of-control tender",
     "W": "acquisition or disposition by will",
@@ -49,46 +42,17 @@ CODES = {
 }
 
 
-def get(url: str) -> requests.Response:
-    """SEC fair access: a contact User-Agent and at most 10 requests per second."""
-    time.sleep(PAUSE_SECONDS)
-    headers = {"User-Agent": os.environ["SEC_USER_AGENT"]}
-    response = requests.get(url, headers=headers, timeout=60)
-    response.raise_for_status()
-    return response
-
-
-def accepted(filing: dict[str, Any]) -> datetime:
-    return parse_instant(filing["acceptanceDateTime"][:19] + "Z")
-
-
-def filings(raw: Path, forms: tuple[str, ...]) -> list[dict[str, Any]]:
-    recent = read_slice(raw, SUBMISSIONS_SLICE)["filings"]["recent"]
-    rows = [dict(zip(recent, values)) for values in zip(*recent.values())]
-    return [row for row in rows if row["form"] in forms]
-
-
-def wanted(filing: dict[str, Any], candidates: list[dict[str, str]]) -> bool:
-    instant = accepted(filing)
-    return any(
-        timedelta(0) <= parse_instant(c["cutoff"]) - instant <= timedelta(LOOKBACK_DAYS)
-        for c in candidates
-    )
-
-
 def fetch(request: dict[str, Any], output: Path) -> None:
-    cik = read_slice(output, "companyfacts")["cik"]
-    if not slice_finished(output, SUBMISSIONS_SLICE):
-        index = get(SUBMISSIONS_URL.format(cik=cik)).json()
-        write_slice(output, SUBMISSIONS_SLICE, index)
-    for filing in filings(output, INSIDER_FORMS):
+    number = sec.fetch_submissions(request["ticker"], output)
+    for filing in sec.filings(output, INSIDER_FORMS):
         name = f"form4-{filing['accessionNumber']}"
-        if slice_finished(output, name) or not wanted(filing, request["candidates"]):
+        if slice_finished(output, name) or not sec.wanted(
+            filing, request["candidates"]
+        ):
             continue
-        folder = filing["accessionNumber"].replace("-", "")
         document = filing["primaryDocument"].split("/")[-1]
-        url = ARCHIVE_URL.format(cik=cik, folder=folder, name=document)
-        write_slice(output, name, {"xml": get(url).text})
+        url = sec.archive(number, filing["accessionNumber"], document)
+        write_slice(output, name, {"xml": sec.get(url).text})
 
 
 def _text(element: ElementTree.Element, path: str) -> str:
@@ -156,15 +120,13 @@ def transactions(filing: dict[str, Any], xml: str) -> list[Record]:
                 "Footnotes": [notes[i] for i in cited if i in notes],
             }
             identifier = f"{accession}|{len(records)}"
-            records.append(Record(identifier, accepted(filing), SOURCE, payload))
+            records.append(Record(identifier, sec.accepted(filing), SOURCE, payload))
     return records
 
 
 def normalize(request: dict[str, Any], raw: Path) -> list[Record]:
-    if not slice_finished(raw, SUBMISSIONS_SLICE):
-        return []
     records = []
-    for filing in filings(raw, INSIDER_FORMS):
+    for filing in sec.filings(raw, INSIDER_FORMS):
         name = f"form4-{filing['accessionNumber']}"
         if slice_finished(raw, name):
             records += transactions(filing, read_slice(raw, name)["xml"])
@@ -172,14 +134,7 @@ def normalize(request: dict[str, Any], raw: Path) -> list[Record]:
 
 
 def coverage(request: dict[str, Any], raw: Path) -> dict[str, dict[str, Any]]:
-    """The submissions index must be reachable; a window with no filing is empty."""
-    reachable = slice_finished(raw, SUBMISSIONS_SLICE)
-    return {
-        candidate["date"]: {
-            SOURCE: {"reachable": reachable, "coverage_rule_met": reachable}
-        }
-        for candidate in request["candidates"]
-    }
+    return sec.coverage(request, raw, SOURCE, normalize(request, raw))
 
 
 def _line(payload: dict[str, Any], numbers: dict[str, int]) -> str:
@@ -205,8 +160,8 @@ def serve(copy: FrozenCopy, ticker: str, curr_date: str) -> str:
     if not copy.owns(ticker):
         return copy.miss(TOOL, arguments, "other_ticker")
     day, notes = clamp_date(date.fromisoformat(curr_date), copy.binding.cutoff)
-    start = day - timedelta(days=LOOKBACK_DAYS - 1)
-    window = clamp(start, day, copy.binding.cutoff, LOOKBACK_DAYS)
+    start = day - timedelta(days=sec.LOOKBACK_DAYS - 1)
+    window = clamp(start, day, copy.binding.cutoff, sec.LOOKBACK_DAYS)
     notes = (*notes, *window.notes)
     if window.miss_reason:
         copy.miss(TOOL, arguments, window.miss_reason)

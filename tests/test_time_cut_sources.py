@@ -180,6 +180,7 @@ def news_records():
             (
                 ("outside window", "S", [], "2025-12-09T15:00:00Z"),
                 ("kept seller", "S", [], "2026-01-06T15:00:00Z"),
+                ("kept vesting", "M", [], "2026-01-07T15:00:00Z"),
                 ("at-cutoff withholding", "F", ["No shares were sold."], CUTOFF),
                 (LATE, "S", [], AFTER),
             )
@@ -446,6 +447,8 @@ class TimeCutSourceTests(unittest.TestCase):
         edgar = load_service("edgar-fundamentals-data-server")
         text = edgar.serve_transactions(self.copy, "AAPL", LAST)
         self.assertIn("F (shares withheld for tax or exercise price, not a sale)", text)
+        self.assertIn("S (open-market sale)", text)
+        self.assertIn("M (RSU vesting or option exercise, not a purchase)", text)
         self.assertIn("[1] No shares were sold.", text)
         self.assertIn("kept seller", text)
         self.assertNotIn("outside window", text)
