@@ -2,6 +2,7 @@
 
 **Prepared:** 2026-11-18
 **Status:** Approved; delivered through stacked PRs 2 to 9 of the [design](../../docs/designs/time-cut-dataset.md).
+**Amended by:** [spec 007](../007-remove-finnhub/spec.md), which removes the Finnhub sources.
 **Extends:** [spec 001](../001-run-isolation/spec.md), [spec 004](../004-social-media-sentiment/spec.md) and [spec 005](../005-persistent-memory/spec.md).
 
 ## Outcome
