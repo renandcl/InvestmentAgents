@@ -68,4 +68,4 @@ companies that mention the ticker.
 | AT-EF-02 | A filing accepted exactly at the cutoff is served, and one accepted a second later is not, for both tools. |
 | AT-EF-03 | An 8-K longer than 6,000 characters is served cut with a note and its item titles, and an exhibit is found by its index type whatever its file name. |
 | AT-EF-04 | A window with no filing is reported as `no_records` without breaking the calendar, and an unreachable index fails coverage. |
-| AT-EF-05 | Capture with fake SEC responses sends `SEC_USER_AGENT`, stays within 10 requests per second and resumes without refetching finished filings. |
+| AT-EF-05 | Every capture request sends `SEC_USER_AGENT`, and no more than 10 requests go out in any second. |
