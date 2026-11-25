@@ -845,7 +845,7 @@ inclusive New York dates, but date descriptions do not name the time zone. A rev
 
 | Tool | Output | Date handling | Description change |
 |---|---|---|---|
-| `get_yfin_market_data` | Weekly table, rounded to 2 decimals: first Open, highest High, lowest Low, last Close, summed Volume | `start_date`, `end_date`, end inclusive, 730-day lookback | Weekly bars, end date is inclusive |
+| `get_yfin_market_data` | Weekly table, rounded to 2 decimals: first Open, highest High, lowest Low, last Close, summed Volume | `start_date`, `end_date`, end inclusive, two-calendar-year lookback | Weekly bars, end date is inclusive |
 | `get_stockstats_indicators_report` | Today's text | `curr_date`, `look_back_days` from the clamped date | None |
 | `get_edgar_balance_sheet`, `get_edgar_cashflow`, `get_edgar_income_statement` | Today's text, latest admitted statement | `curr_date` | New tools |
 | `get_insider_transactions` | Today's text, 30 days by `filingDate` | `curr_date` | Filing date window |
@@ -1154,7 +1154,7 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 #### 42. `mcp-servers/yfin-market-data-server/main.py`, `mcp-servers/yfin-market-data-server/services/yfin_service.py`, `mcp-servers/yfin-market-data-server/README.md` (Modify)
 
 *   **Type / Scope**: MCP server.
-*   **Proposed Changes**: `serve` clamps the window with a 730-day lookback and aggregates the admitted daily bars into Monday-to-Friday weeks labeled by their last admitted day. Capture, coverage and stockstats keep daily bars. A daily table over a long window exceeded the 32k-token model context.
+*   **Proposed Changes**: `serve` clamps the window to start at most two calendar years before the cutoff and aggregates the admitted daily bars into Monday-to-Friday weeks labeled by their last admitted day. Capture, coverage and stockstats keep daily bars. A daily table over a long window exceeded the 32k-token model context.
 
 #### 43. `tests/test_time_cut_sources.py` (Modify)
 
@@ -1175,7 +1175,7 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 | AT-08 | Coverage separates reachable-but-empty from unreachable, applies each source's coverage rule, including the three-of-five Reddit rule, and yields one calendar shared by all tickers. | 2–5 |
 | AT-09 | The manual purge removes Reddit content from the capture, the dataset and nested study runs, and new runs on a purged dataset are refused. | 5–6 |
 | AT-10 | A date that still fails after two retries stops that ticker's chain and reports it as incomplete, a restart continues without repeating a succeeded date, and an output root holding another dataset's runs is refused. | 6 |
-| AT-11 | Daily bars aggregate into Monday-to-Friday weeks labeled by their last admitted day, the cutoff week stays partial, and a start more than 730 days before the cutoff is clamped and logged as `before_lookback`. | 10 |
+| AT-11 | Daily bars aggregate into Monday-to-Friday weeks labeled by their last admitted day, the cutoff week stays partial, and a start exactly two calendar years before the cutoff is served whole, and an earlier start is clamped and logged as `before_lookback`. | 10 |
 
 ### Verification Plan
 
