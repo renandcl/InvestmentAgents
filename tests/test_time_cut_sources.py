@@ -185,7 +185,25 @@ def news_records():
             )
         )
     ]
-    return {"gdelt_news": gdelt, "reddit_posts": reddit, "form4_transactions": form4}
+    events = [
+        stamped(
+            "form8k_events",
+            name,
+            instant,
+            {"Accession": name, "Items": ["2.02 Results of Operations"], "Text": text},
+        )
+        for name, text, instant in (
+            ("kept release", "kept release", "2026-01-06T21:00:00Z"),
+            ("at-cutoff release", "at-cutoff release " + "x" * 7000, CUTOFF),
+            (LATE, LATE, AFTER),
+        )
+    ]
+    return {
+        "gdelt_news": gdelt,
+        "reddit_posts": reddit,
+        "form4_transactions": form4,
+        "form8k_events": events,
+    }
 
 
 class TimeCutSourceTests(unittest.TestCase):
@@ -272,7 +290,29 @@ class TimeCutSourceTests(unittest.TestCase):
         gdelt = load_service("gdelt-news-data-server").serve
         reddit = load_service("reddit-news-data-server").serve
         transactions = load_service("edgar-fundamentals-data-server").serve_transactions
+        events = load_service("edgar-fundamentals-data-server").serve_events
         rows = statement_rows + [
+            (
+                "8-K later",
+                events,
+                ("AAPL", "2026-01-05", "2030-01-01"),
+                None,
+                "at-cutoff release",
+            ),
+            (
+                "8-K other ticker",
+                events,
+                ("MSFT", "2026-01-05", LAST),
+                "other_ticker",
+                None,
+            ),
+            (
+                "8-K after cutoff",
+                events,
+                ("AAPL", DAY, "2030-01-01"),
+                "after_cutoff",
+                None,
+            ),
             (
                 "form4 on D",
                 transactions,
@@ -449,6 +489,13 @@ class TimeCutSourceTests(unittest.TestCase):
         self.assertIn("[1] No shares were sold.", text)
         self.assertIn("kept seller", text)
         self.assertNotIn("outside window", text)
+
+    def test_8k_text_is_cut_with_a_note_and_item_titles(self):
+        edgar = load_service("edgar-fundamentals-data-server")
+        text = edgar.serve_events(self.copy, "AAPL", "2026-01-05", LAST)
+        self.assertIn("Items: 2.02 Results of Operations", text)
+        self.assertIn("Note: text cut at 6,000 of 7,018 characters.", text)
+        self.assertIn("kept release", text)
 
     def test_market_table_is_weekly_and_indicators_use_unrounded_bars(self):
         market = load_service("yfin-market-data-server").serve

@@ -74,7 +74,10 @@ class SocialSentimentTests(unittest.TestCase):
             news._init_mcps()
         self.assertEqual(
             [(call.args[1], call.kwargs) for call in start.call_args_list],
-            [("gdelt-news-data-server", {"env_file": False})],
+            [
+                ("edgar-fundamentals-data-server", {"env_file": False}),
+                ("gdelt-news-data-server", {"env_file": False}),
+            ],
         )
         with patch.object(social_module, "start_mcp", return_value=client) as start:
             social._init_mcps()

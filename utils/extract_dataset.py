@@ -52,7 +52,13 @@ MARKET = Provider("yfinance", "yfin-market-data-server", ("prices",))
 STATEMENTS = Provider(
     "edgar",
     "edgar-fundamentals-data-server",
-    ("edgar_balance", "edgar_cashflow", "edgar_income", "form4_transactions"),
+    (
+        "edgar_balance",
+        "edgar_cashflow",
+        "edgar_income",
+        "form4_transactions",
+        "form8k_events",
+    ),
     env_file=True,
 )
 GDELT = Provider("gdelt", "gdelt-news-data-server", ("gdelt_news",))
@@ -64,6 +70,7 @@ LOOKBACK_DAYS: dict[str, int | None] = {
     "edgar_cashflow": None,
     "edgar_income": None,
     "form4_transactions": 30,
+    "form8k_events": 30,
     "gdelt_news": 7,
     "reddit_posts": 7,
 }

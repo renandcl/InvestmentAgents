@@ -61,7 +61,11 @@ class FundamentalsAnalyst(Agent):
         self.session_manager = self.runtime.session_for("fundamentals_analyst")
 
     def _init_tools(self) -> None:
-        self.tools = self.stdio_mcp_edgar_client.list_tools_sync()
+        self.tools = [
+            tool
+            for tool in self.stdio_mcp_edgar_client.list_tools_sync()
+            if tool.tool_name != "get_company_filings"
+        ]
 
     def _init_hooks(self) -> None:
         self.lifecycle_hooks = SharedDocument(runtime=self.runtime, memory=None)

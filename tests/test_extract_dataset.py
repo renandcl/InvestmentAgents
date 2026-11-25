@@ -114,7 +114,7 @@ class ExtractDatasetTests(unittest.TestCase):
                 sys.executable,
                 "-B",
                 str(sources),
-                "edgar_balance,edgar_cashflow,edgar_income,form4_transactions",
+                "edgar_balance,edgar_cashflow,edgar_income,form4_transactions,form8k_events",
             ],
             "gdelt": [sys.executable, "-B", str(sources), "gdelt_news"],
             "reddit": [sys.executable, "-B", str(sources), "reddit_posts"],
@@ -332,12 +332,26 @@ FILING = {
     "form": "4",
     "acceptanceDateTime": "2026-01-08T22:30:16.000Z",
     "primaryDocument": "xslF345X05/form4.xml",
+    "items": "",
 }
 OLD_FILING = {
     **FILING,
     "accessionNumber": "old",
     "acceptanceDateTime": "2025-11-01T22:30:16.000Z",
 }
+
+
+def edgar_services() -> Any:
+    directory = Path("mcp-servers/edgar-fundamentals-data-server/services")
+    spec = importlib.util.spec_from_file_location(
+        "edgar_capture_services",
+        directory / "__init__.py",
+        submodule_search_locations=[str(directory)],
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def submissions(*filings: dict[str, str]) -> dict[str, Any]:
@@ -432,6 +446,47 @@ class FundamentalsCaptureTests(unittest.TestCase):
         for call in get.call_args_list:
             self.assertEqual(call.kwargs["headers"], {"User-Agent": "Study contact"})
         self.assertEqual([call.args[0] for call in sleep.call_args_list], [0.12, 0.12])
+
+    def test_8k_exhibits_are_found_by_index_type(self) -> None:
+        edgar_services()
+        events = sys.modules["edgar_capture_services.events_service"]
+        filings = sys.modules["edgar_capture_services.filings_service"]
+        filing = {
+            **FILING,
+            "form": "8-K",
+            "primaryDocument": "nvda-8k.htm",
+            "items": "2.02,9.01",
+        }
+        write_slice(self.raw, "companyfacts", {"cik": 1045810})
+        write_slice(self.raw, "submissions", submissions(filing))
+        pages = {
+            "index.htm": '<td><a href="/a/q3fy26pr.htm">q3fy26pr.htm</a></td>'
+            "<td>EX-99.1</td>"
+            '<td><a href="/a/logo.jpg">logo.jpg</a></td><td>GRAPHIC</td>',
+            "nvda-8k.htm": "<ix:header>hidden facts</ix:header><p>FORM 8-K</p>"
+            "<p>Item 2.02</p>",
+            "q3fy26pr.htm": "<p>Record revenue</p>",
+        }
+
+        def respond(url: str, **kwargs: Any) -> Mock:
+            return Mock(text=next(v for k, v in pages.items() if url.endswith(k)))
+
+        request = {"candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")]}
+        with (
+            patch.dict(os.environ, {"SEC_USER_AGENT": "Study contact"}),
+            patch.object(filings.requests, "get", side_effect=respond),
+            patch.object(filings.time, "sleep"),
+        ):
+            events.fetch(request, self.raw)
+        [record] = events.normalize(request, self.raw)
+        self.assertEqual(
+            record.payload["Items"],
+            [
+                "2.02 Results of Operations and Financial Condition",
+                "9.01 Financial Statements and Exhibits",
+            ],
+        )
+        self.assertEqual(record.payload["Text"], "Item 2.02\n\nRecord revenue")
 
 
 GDELT_PATH = "mcp-servers/gdelt-news-data-server/services/gdelt_news_service.py"

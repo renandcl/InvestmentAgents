@@ -400,7 +400,7 @@ class SDKIsolationTests(unittest.IsolatedAsyncioTestCase):
             set(AGENT_SPECS),
         )
         self.assertTrue(all(run_id == result.run_id for _, run_id in calls))
-        self.assertEqual(len(clients), 5)
+        self.assertEqual(len(clients), 6)
         for client in clients:
             client.stop.assert_called_once_with(None, None, None)
         self.assertFalse((result.run_root / "memory").exists())

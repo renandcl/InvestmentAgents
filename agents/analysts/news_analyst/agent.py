@@ -53,6 +53,9 @@ class NewsAnalyst(Agent):
         )
 
     def _init_mcps(self) -> None:
+        self.stdio_mcp_edgar_client = start_mcp(
+            self.runtime, "edgar-fundamentals-data-server", env_file=False
+        )
         self.stdio_mcp_gdelt_news_client = start_mcp(
             self.runtime, "gdelt-news-data-server", env_file=False
         )
@@ -61,7 +64,11 @@ class NewsAnalyst(Agent):
         self.session_manager = self.runtime.session_for("news_analyst")
 
     def _init_tools(self) -> None:
-        self.tools = self.stdio_mcp_gdelt_news_client.list_tools_sync()
+        self.tools = self.stdio_mcp_gdelt_news_client.list_tools_sync() + [
+            tool
+            for tool in self.stdio_mcp_edgar_client.list_tools_sync()
+            if tool.tool_name == "get_company_filings"
+        ]
 
     def _init_hooks(self) -> None:
         self.lifecycle_hooks = SharedDocument(runtime=self.runtime, memory=None)
