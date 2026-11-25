@@ -56,18 +56,12 @@ class FundamentalsAnalyst(Agent):
         self.stdio_mcp_edgar_client = start_mcp(
             self.runtime, "edgar-fundamentals-data-server", env_file=False
         )
-        self.stdio_mcp_finnhub_client = start_mcp(
-            self.runtime, "finnhub-fundamentals-data-server", env_file=False
-        )
 
     def _init_session_manager(self) -> None:
         self.session_manager = self.runtime.session_for("fundamentals_analyst")
 
     def _init_tools(self) -> None:
-        self.tools = (
-            self.stdio_mcp_edgar_client.list_tools_sync()
-            + self.stdio_mcp_finnhub_client.list_tools_sync()
-        )
+        self.tools = self.stdio_mcp_edgar_client.list_tools_sync()
 
     def _init_hooks(self) -> None:
         self.lifecycle_hooks = SharedDocument(runtime=self.runtime, memory=None)

@@ -152,7 +152,7 @@ def independent_worker(root, marker, barrier, queue):
 
         class Factory:
             def __new__(cls, *, runtime):
-                cache = RunCache.for_run(runtime, "finnhub-news-data-server")
+                cache = RunCache.for_run(runtime, "gdelt-news-data-server")
                 cache.write_json(cache.key("same", {}), {"data": [marker]})
                 barrier.wait(timeout=20)
                 return simple_agent(runtime, marker=marker)
@@ -400,7 +400,7 @@ class SDKIsolationTests(unittest.IsolatedAsyncioTestCase):
             set(AGENT_SPECS),
         )
         self.assertTrue(all(run_id == result.run_id for _, run_id in calls))
-        self.assertEqual(len(clients), 7)
+        self.assertEqual(len(clients), 5)
         for client in clients:
             client.stop.assert_called_once_with(None, None, None)
         self.assertFalse((result.run_root / "memory").exists())

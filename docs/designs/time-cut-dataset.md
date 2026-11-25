@@ -3,6 +3,7 @@
 *   **Author:** Renan Lima
 *   **Status:** Approved
 *   **Date:** 2026-11-16 (revised 2026-11-18 after the Stage 5 review)
+*   **Amended by:** [spec 007](../../specs/007-remove-finnhub/spec.md) removes the Finnhub sources; its rows are gone from the tables below, and the narrative keeps them as history.
 
 --------------------------------------------------------------------------------
 
@@ -343,9 +344,6 @@ Every frozen record has the shape
 |---|---|---|
 | yfinance bars, stockstats | the bar's trading day (date-only rule) | full history |
 | SEC EDGAR statements | the filing's `filed` date (date-only rule) | all published statements |
-| Finnhub insider transactions | `filingDate` (date-only rule) | 30 days by `filingDate` |
-| Finnhub insider sentiment | third weekday (Monday to Friday) of the following month (date-only rule), to allow for late filings | latest admitted month with a row, at most three months old |
-| Finnhub company news | `datetime` epoch | 7 days |
 | GDELT articles | `seendate` (UTC, 15-minute steps) | 7 days |
 | Reddit posts | `created_utc` | 7 days |
 
@@ -445,9 +443,6 @@ cycle. `finance` is excluded from the Reddit count because it holds almost no ti
 |---|---|
 | Prices | Bars exist for the last trading day before D, for D and for the exit date. |
 | SEC EDGAR statements | The latest admitted 10-Q or 10-K statement was filed at most 120 days before the cutoff. |
-| Finnhub insider transactions | Capture reached `required_start` (30 days) with no saturated page. |
-| Finnhub insider sentiment | The response was reachable. A month with no row is reported as `no_records` and does not break the calendar. |
-| Finnhub company news | Capture reached `required_start` (7 days) with no saturated page. |
 | GDELT | The window's request succeeded. A truncated window stays complete, and its per-day article counts are reported. |
 | Reddit | At least three of the five active subreddits (`stocks`, `investing`, `ValueInvesting`, `Daytrading`, `options`) reach `required_start` (7 days). A subreddit reaches it when each of its three searches holds an older post or returned fewer than 200 posts. `finance` is still captured and served, but does not count. |
 
@@ -816,9 +811,6 @@ The outer key in each example names the file; the file holds the value.
 |---|---|---|
 | `prices` | bar date | The date or close is missing |
 | `edgar_*` | `<freq>\|<Report Date>\|<Publish Date>`, where `freq` is `annual` (10-K) or `quarterly` (10-Q) | `filed` is missing or invalid |
-| `insider_transactions` | `<filing id>\|<name>\|<transactionDate>\|<transactionCode>\|<share>\|<transactionPrice>` | `filingDate` is missing or invalid |
-| `insider_sentiment` | `YYYY-MM` | The year or month is missing |
-| `finnhub_news` | vendor article `id`, else URL | `datetime` is missing or invalid |
 | `gdelt_news` | `<D>\|<URL>`, so each copy keeps only its own date's window | `seendate` is missing or invalid |
 | `reddit_posts` | post ID | `created_utc` is missing |
 
@@ -848,9 +840,6 @@ inclusive New York dates, but date descriptions do not name the time zone. A rev
 | `get_yfin_market_data` | Weekly table, rounded to 2 decimals: first Open, highest High, lowest Low, last Close, summed Volume | `start_date`, `end_date`, end inclusive, two-calendar-year lookback | Weekly bars, end date is inclusive |
 | `get_stockstats_indicators_report` | Today's text | `curr_date`, `look_back_days` from the clamped date | None |
 | `get_edgar_balance_sheet`, `get_edgar_cashflow`, `get_edgar_income_statement` | Today's text, latest admitted statement | `curr_date` | New tools |
-| `get_insider_transactions` | Today's text, 30 days by `filingDate` | `curr_date` | Filing date window |
-| `get_insider_sentiment` | Today's text, latest admitted month with a row, at most three months before the cutoff | `curr_date` | Latest admitted month |
-| `get_finnhub_news` | Today's text | `start_date`, `end_date` | None |
 | `get_gdelt_news` | `### <title>`, `Source: <domain> \| Date: <seendate>`, `URL: <url>` | `start_date`, `end_date` | New tool |
 | `get_reddit_sentiment` | JSON below | `start_date`, `end_date` | No engagement data |
 

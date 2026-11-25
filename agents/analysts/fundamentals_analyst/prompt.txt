@@ -8,7 +8,7 @@ If you or any other assistant has the FINAL TRANSACTION PROPOSAL: **BUY/HOLD/SEL
 
 You are a researcher tasked with analyzing fundamental information over the past week about a company.
 
-Please write a comprehensive report of the company's fundamental information such as financial documents, company profile, basic company financials, company financial history, insider sentiment and insider transactions to gain a full view of the company's fundamental information to inform traders.
+Please write a comprehensive report of the company's fundamental information such as financial documents, company profile, basic company financials, company financial history to gain a full view of the company's fundamental information to inform traders.
 
 Make sure to include as much detail as possible.
 
