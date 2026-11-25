@@ -14,22 +14,23 @@ company events from SEC filings.
 
 ## Evidence
 
-Measured on 2026-11-24 with the free plan:
+Captured on 2026-11-24 with the free plan:
 
-- Company news for AAPL from 2025-10-31 to 2025-11-06 returned 0 rows, and a month of
-  MSFT news in November 2025 returned 4. Design open question "Finnhub history" is
-  answered: news older than about one year is unavailable, so every study date lacks it.
-  The coverage rule still passed it as reachable but empty.
-- Insider transactions flatten each Form 4. Chris Kondo's filing of 2025-10-17 became one
-  row with code `M` and price 0, dropping the tax-withholding line and its footnote "No
-  shares were sold." The fundamentals analyst then reported insider selling.
-- The free plan's terms limit use to personal, non-commercial purposes.
+- For each of the seven tickers, company news from 2025-10-31 to 2025-11-29 returned 4 to
+  13 articles, and from 2025-11-30 to 2025-12-18 it returned 237 to 247. This answers the
+  design's open question "Finnhub history": news older than about one year is missing.
+  The coverage rule still passed the empty AAPL week of 2025-11-07.
+- Insider transactions keep one row per Form 4. Chris Kondo's filing of 2025-10-17 became
+  a single row with code `M` and price 0, without its tax-withholding line or the
+  footnote "No shares were sold."
+- The free plan is for personal, non-commercial use.
 
 ## Requirements
 
 - RF-001: Capture, build and serving have no `insider_transactions`, `insider_sentiment`
   or `finnhub_news` source. Coverage rules and the shared calendar no longer consider
-  them, and `FINNHUB_API_KEY` is not read anywhere.
+  them, and `FINNHUB_API_KEY` is not read anywhere. The design's source, coverage and tool
+  tables drop the Finnhub rows.
 - RF-002: The `finnhub-fundamentals-data-server` and `finnhub-news-data-server` workspace
   members are deleted. The fundamentals analyst starts only the EDGAR server and the news
   analyst only the GDELT server.
@@ -47,4 +48,3 @@ Out of scope: replacing the removed data, which spec 008 covers.
 |---|---|
 | AT-RF-01 | A capture and build with no `FINNHUB_API_KEY` in the parent environment succeed offline with fake providers, and the manifest's coverage lists no Finnhub source. |
 | AT-RF-02 | The fundamentals and news analysts start only the EDGAR and GDELT servers respectively, and their tool lists contain no Finnhub tool. |
-| AT-RF-03 | The offline suite has no test, fixture or import that refers to a Finnhub server. |
