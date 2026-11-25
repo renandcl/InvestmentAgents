@@ -22,7 +22,8 @@ EVENT_FORMS = ("8-K",)
 FILING_CAP = 3
 TEXT_CAP = 6000
 EXHIBIT = re.compile(
-    r'<a href="([^"]+\.htm)"[^>]*>[^<]*</a></td>\s*<td[^>]*>EX-99[^<]*</td>', re.I
+    r'<a href="([^"]+\.(?:html?|txt))"[^>]*>[^<]*</a></td>\s*<td[^>]*>EX-99[^<]*</td>',
+    re.I,
 )
 FIRST_ITEM = re.compile(r"\bItem \d\.\d\d\b")
 HIDDEN = re.compile(r"<(head|style|script|ix:header)\b.*?</\1>", re.I | re.S)
@@ -59,7 +60,7 @@ ITEMS = {
 
 def fetch(request: dict[str, Any], output: Path) -> None:
     """Store each 8-K's primary document and the exhibits its index types EX-99."""
-    number = sec.fetch_submissions(request["ticker"], output)
+    number = sec.fetch_submissions(request, output)
     for filing in sec.filings(output, EVENT_FORMS):
         accession = filing["accessionNumber"]
         name = f"8k-{accession}"
@@ -95,7 +96,7 @@ def normalize(request: dict[str, Any], raw: Path) -> list[Record]:
     records = []
     for filing in sec.filings(raw, EVENT_FORMS):
         name = f"8k-{filing['accessionNumber']}"
-        if not slice_finished(raw, name):
+        if not sec.captured(raw, request, name, filing):
             continue
         codes = [code for code in filing["items"].split(",") if code]
         payload = {
@@ -118,6 +119,8 @@ def serve(copy: FrozenCopy, ticker: str, end_date: str) -> str:
     arguments = {"ticker": ticker, "end_date": end_date}
     if not copy.owns(ticker):
         return copy.miss(TOOL, arguments, "other_ticker")
+    if not copy.has(SOURCE):
+        return copy.miss(TOOL, arguments, "source_missing")
     day, notes = clamp_date(date.fromisoformat(end_date), copy.binding.cutoff)
     start = day - timedelta(days=sec.LOOKBACK_DAYS - 1)
     window = clamp(start, day, copy.binding.cutoff, sec.LOOKBACK_DAYS)

@@ -493,10 +493,12 @@ class FundamentalsCaptureTests(unittest.TestCase):
         pages = {
             "index.htm": '<td><a href="/a/q3fy26pr.htm">q3fy26pr.htm</a></td>'
             "<td>EX-99.1</td>"
+            '<td><a href="/a/letter.txt">letter.txt</a></td><td>EX-99.2</td>'
             '<td><a href="/a/logo.jpg">logo.jpg</a></td><td>GRAPHIC</td>',
             "nvda-8k.htm": "<ix:header>hidden facts</ix:header><p>FORM 8-K</p>"
             "<p>Item 2.02</p>",
             "q3fy26pr.htm": "<p>Record revenue</p>",
+            "letter.txt": "CFO letter",
         }
 
         def respond(url: str, **kwargs: Any) -> Mock:
@@ -520,7 +522,12 @@ class FundamentalsCaptureTests(unittest.TestCase):
                 "9.01 Financial Statements and Exhibits",
             ],
         )
-        self.assertEqual(record.payload["Text"], "Item 2.02\n\nRecord revenue")
+        self.assertIn("Record revenue", record.payload["Text"])
+        self.assertIn("CFO letter", record.payload["Text"])
+        gap = self.raw / "gap"
+        write_slice(gap, "submissions", submissions(filing))
+        with self.assertRaisesRegex(ValueError, "was not captured"):
+            events.normalize(request, gap)
 
 
 GDELT_PATH = "mcp-servers/gdelt-news-data-server/services/gdelt_news_service.py"

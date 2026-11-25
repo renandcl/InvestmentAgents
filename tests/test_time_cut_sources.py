@@ -496,6 +496,8 @@ class TimeCutSourceTests(unittest.TestCase):
         older = replace(self.copy, files=frozenset())
         text = edgar.serve_transactions(older, "AAPL", LAST)
         self.assertEqual(text, "No data available (source_missing).")
+        text = edgar.serve_events(older, "AAPL", LAST)
+        self.assertEqual(text, "No data available (source_missing).")
 
     def test_8k_text_is_cut_with_a_note_and_item_titles(self):
         edgar = load_service("edgar-fundamentals-data-server")
