@@ -406,6 +406,7 @@ and removing a leading `$`. The returned text for a miss is "no data available",
 | `no_usable_terms` | The GDELT search terms have no usable word. | no data available |
 | `no_term_overlap` | The GDELT search terms match no headline. | no data available |
 | `invalid_window` | The requested start is after the requested end. | no data available |
+| `source_missing` | The copy was built before the tool's source existed (spec 008). | no data available |
 
 #### Component 6: Extractor (`utils/extract_dataset.py`, new command)
 

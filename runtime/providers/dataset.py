@@ -104,6 +104,7 @@ class FrozenCopy:
     binding: DatasetBinding
     folder: Path
     misses: Path
+    files: frozenset[str] = frozenset()
 
     @classmethod
     def open(cls, binding: DatasetBinding, cache_root: Path) -> FrozenCopy:
@@ -121,7 +122,7 @@ class FrozenCopy:
             for name, digest in entry["files"].items()
         ):
             raise DatasetMismatch("A dataset copy file changed")
-        return cls(binding, folder, cache_root / MISSES_FILE)
+        return cls(binding, folder, cache_root / MISSES_FILE, frozenset(entry["files"]))
 
     @classmethod
     def for_provider(cls, provider_id: str) -> FrozenCopy:
@@ -131,6 +132,10 @@ class FrozenCopy:
 
     def owns(self, symbol: str) -> bool:
         return symbol.strip().upper().lstrip("$") == self.binding.ticker
+
+    def has(self, source: str) -> bool:
+        """Whether this copy's manifest lists the source; older builds may not."""
+        return f"{source}.json" in self.files
 
     def coverage(self) -> dict[str, Any]:
         return json.loads((self.folder / "coverage.json").read_text("utf-8"))

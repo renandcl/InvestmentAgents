@@ -33,7 +33,9 @@ Fetched for AAPL on 2026-11-24 from `data.sec.gov/submissions/CIK0000320193.json
   Form 4, 4/A and 8-K accepted in the 30 days before a candidate's cutoff, the filing's
   primary document. 8-K captures also take the exhibits whose filing-index type is EX-99,
   because exhibit file names differ by company. Requests follow SEC fair access:
-  `SEC_USER_AGENT` and at most 10 requests per second.
+  `SEC_USER_AGENT` and at most 10 requests per second. The capture also takes each older
+  submissions page whose filing dates overlap a candidate's lookback, and a Form 4 counts
+  only when its issuer CIK is the ticker's own.
 - EF-002: `public_at` is the filing's `acceptanceDateTime`. Timestamps follow the
   timestamped rule of spec 006 TC-002, not the date-only rule.
 - EF-003: Each Form 4 transaction line, derivative or not, is one `form4_transactions`
@@ -50,9 +52,12 @@ Fetched for AAPL on 2026-11-24 from `data.sec.gov/submissions/CIK0000320193.json
   server. It serves the 30 days through `end_date`, because events are rare and a one-week
   window missed an earnings 8-K by a day. It returns at most 3 filings, newest first, and
   cuts each to its first 6,000 characters with a note, so one call stays near 5,000 tokens.
-- EF-007: Coverage for both sources requires only that the submissions index was
-  reachable. A window with no filing is reachable but empty and does not break the
-  calendar.
+- EF-007: Coverage for both sources requires that the submissions index and the older
+  pages the candidates need were reachable. A window with no filing is reachable but empty
+  and does not break the calendar. Build fails, asking to resume the capture, when a
+  filing the index lists for a candidate window has no captured document.
+- EF-010: A copy built before a source existed has no file for it. Its tool then returns
+  no data with the miss reason `source_missing`, distinct from `no_records`.
 - EF-008: No insider sentiment score is computed. The design's Alternative R stays
   rejected, and `get_insider_sentiment` is not restored.
 - EF-009: The fundamentals and news prompts gain only the sentences that name the new or

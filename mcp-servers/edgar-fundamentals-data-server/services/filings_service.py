@@ -33,8 +33,8 @@ CODES = {
     "L": "small acquisition",
     "M": "RSU vesting or option exercise, not a purchase",
     "O": "exercise of an out-of-the-money derivative",
-    "P": "open-market purchase, the only buying code",
-    "S": "open-market sale",
+    "P": "open-market or private purchase, the only buying code",
+    "S": "open-market or private sale",
     "U": "disposition in a change-of-control tender",
     "W": "acquisition or disposition by will",
     "X": "exercise of an in-the-money derivative",
@@ -43,7 +43,7 @@ CODES = {
 
 
 def fetch(request: dict[str, Any], output: Path) -> None:
-    number = sec.fetch_submissions(request["ticker"], output)
+    number = sec.fetch_submissions(request, output)
     for filing in sec.filings(output, INSIDER_FORMS):
         name = f"form4-{filing['accessionNumber']}"
         if slice_finished(output, name) or not sec.wanted(
@@ -75,9 +75,11 @@ def _title(owner: ElementTree.Element) -> str:
     )
 
 
-def transactions(filing: dict[str, Any], xml: str) -> list[Record]:
-    """One record per transaction line, with the text of the footnotes it cites."""
+def transactions(filing: dict[str, Any], xml: str, issuer: int) -> list[Record]:
+    """One record per transaction line in the issuer's own stock, with footnotes."""
     root = ElementTree.fromstring(xml)
+    if int(_text(root, "issuer/issuerCik") or 0) != issuer:
+        return []
     notes = {
         note.get("id"): " ".join(" ".join(note.itertext()).split())
         for note in root.iter("footnote")
@@ -125,11 +127,13 @@ def transactions(filing: dict[str, Any], xml: str) -> list[Record]:
 
 
 def normalize(request: dict[str, Any], raw: Path) -> list[Record]:
-    records = []
-    for filing in sec.filings(raw, INSIDER_FORMS):
+    records: list[Record] = []
+    found = sec.filings(raw, INSIDER_FORMS)
+    issuer = read_slice(raw, sec.CIK_SLICE)["cik"] if found else 0
+    for filing in found:
         name = f"form4-{filing['accessionNumber']}"
-        if slice_finished(raw, name):
-            records += transactions(filing, read_slice(raw, name)["xml"])
+        if sec.captured(raw, request, name, filing):
+            records += transactions(filing, read_slice(raw, name)["xml"], issuer)
     return records
 
 
@@ -159,6 +163,8 @@ def serve(copy: FrozenCopy, ticker: str, curr_date: str) -> str:
     arguments = {"ticker": ticker, "curr_date": curr_date}
     if not copy.owns(ticker):
         return copy.miss(TOOL, arguments, "other_ticker")
+    if not copy.has(SOURCE):
+        return copy.miss(TOOL, arguments, "source_missing")
     day, notes = clamp_date(date.fromisoformat(curr_date), copy.binding.cutoff)
     start = day - timedelta(days=sec.LOOKBACK_DAYS - 1)
     window = clamp(start, day, copy.binding.cutoff, sec.LOOKBACK_DAYS)
