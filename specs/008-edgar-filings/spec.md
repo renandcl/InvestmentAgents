@@ -8,8 +8,8 @@
 
 The fundamentals analyst gets insider transactions back, read from the Form 4 filings
 themselves, and the news analyst gets the company's own 8-K events with their exact
-acceptance times. Both come from SEC EDGAR, which is public domain, so the study dataset
-may be published with the paper.
+acceptance times. Both come from SEC EDGAR, which is public domain, so these records may
+be published with the paper.
 
 ## Evidence
 
@@ -30,7 +30,7 @@ Fetched for AAPL on 2026-11-24 from `data.sec.gov/submissions/CIK0000320193.json
 ## Requirements
 
 - EF-001: The EDGAR provider captures each ticker's submissions index and, for each
-  Form 4, 4/A and 8-K accepted within the lookback before a candidate date, the filing's
+  Form 4, 4/A and 8-K accepted in the 30 days before a candidate's cutoff, the filing's
   primary document. 8-K captures also take the exhibits whose filing-index type is EX-99,
   because exhibit file names differ by company. Requests follow SEC fair access:
   `SEC_USER_AGENT` and at most 10 requests per second.
@@ -38,8 +38,8 @@ Fetched for AAPL on 2026-11-24 from `data.sec.gov/submissions/CIK0000320193.json
   timestamped rule of spec 006 TC-002, not the date-only rule.
 - EF-003: Each Form 4 transaction line, derivative or not, is one `form4_transactions`
   record with owner, title, security, transaction date, code, shares, price, acquired or
-  disposed, shares held after, and the text of the footnotes it cites. A 4/A is its own
-  record and is marked as an amendment.
+  disposed, shares held after, and the text of the footnotes it cites. Lines from a 4/A
+  are marked as amendments.
 - EF-004: `get_insider_transactions(ticker, curr_date)` moves to the EDGAR server and
   serves 30 days of records by acceptance time, newest first, at most 100. Its output
   groups lines by filing, prints each cited footnote once per filing and explains the
