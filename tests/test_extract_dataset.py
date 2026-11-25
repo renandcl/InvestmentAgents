@@ -445,9 +445,16 @@ class FundamentalsCaptureTests(unittest.TestCase):
         write_slice(self.raw, "submissions", index)
         request = {"candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")]}
         self.assertEqual(service.sec.pages(self.raw, request["candidates"]), [page])
-        self.assertFalse(service.sec.indexed(self.raw, request))
+        self.assertEqual(service.sec.pages(self.raw, []), [])
+        later = candidate("2026-02-13", "2026-02-13T05:00:00Z")
+        both = {"candidates": [*request["candidates"], later]}
+        entries = service.sec.coverage(both, self.raw, "form4_transactions", [])
+        self.assertEqual(
+            [entries[d]["form4_transactions"]["reachable"] for d in sorted(entries)],
+            [False, True],
+        )
         write_slice(self.raw, page, submissions(paged)["filings"]["recent"])
-        self.assertTrue(service.sec.indexed(self.raw, request))
+        self.assertTrue(service.sec.indexed(self.raw, request["candidates"]))
         foreign = FORM4.replace("0000320193", "0001874178")
         write_slice(self.raw, f"form4-{FILING['accessionNumber']}", {"xml": FORM4})
         write_slice(self.raw, "form4-other-issuer", {"xml": foreign})

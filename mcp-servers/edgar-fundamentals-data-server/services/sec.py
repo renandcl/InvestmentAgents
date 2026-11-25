@@ -43,6 +43,8 @@ def cik(ticker: str, output: Path) -> int:
 
 def pages(raw: Path, candidates: list[dict[str, str]]) -> list[str]:
     """Older index pages whose filing dates overlap a candidate's lookback."""
+    if not candidates:
+        return []
     cutoffs = [parse_instant(c["cutoff"]) for c in candidates]
     first = (min(cutoffs) - timedelta(days=LOOKBACK_DAYS)).date().isoformat()
     last = max(cutoffs).date().isoformat()
@@ -64,10 +66,10 @@ def fetch_submissions(request: dict[str, Any], output: Path) -> int:
     return number
 
 
-def indexed(raw: Path, request: dict[str, Any]) -> bool:
-    """The main index and every older page the candidates need were captured."""
+def indexed(raw: Path, candidates: list[dict[str, str]]) -> bool:
+    """The main index and every older page these candidates need were captured."""
     return slice_finished(raw, SUBMISSIONS_SLICE) and all(
-        slice_finished(raw, name) for name in pages(raw, request["candidates"])
+        slice_finished(raw, name) for name in pages(raw, candidates)
     )
 
 
@@ -118,9 +120,9 @@ def coverage(
     request: dict[str, Any], raw: Path, source: str, records: list[Record]
 ) -> dict[str, dict[str, Any]]:
     """The index must be reachable; a window with no filing is reachable but empty."""
-    reachable = indexed(raw, request)
     entries = {}
     for candidate in request["candidates"]:
+        reachable = indexed(raw, [candidate])
         cutoff = parse_instant(candidate["cutoff"])
         start = cutoff - timedelta(days=LOOKBACK_DAYS)
         admitted = [r for r in records if start <= r.public_at <= cutoff]
