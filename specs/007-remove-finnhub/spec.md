@@ -39,6 +39,10 @@ Captured on 2026-11-24 with the free plan:
 - RF-004: Existing captures, datasets and runs that hold Finnhub records stay on disk
   unchanged. They are not migrated or deleted, and runs on those datasets ignore their
   Finnhub files.
+- RF-005: Each run records a `source_policy` naming the analysts' source set. The batch
+  refuses an output root whose runs carry another policy, or none, so results from before
+  and after this change never share a chain, and persistent memory seeds only from runs
+  with the same policy.
 
 Out of scope: replacing the removed data, which spec 008 covers.
 
@@ -48,3 +52,4 @@ Out of scope: replacing the removed data, which spec 008 covers.
 |---|---|
 | AT-RF-01 | A capture and build with no `FINNHUB_API_KEY` in the parent environment succeed offline with fake providers, and the manifest's coverage lists no Finnhub source. |
 | AT-RF-02 | The fundamentals and news analysts start only the EDGAR and GDELT servers respectively, and their tool lists contain no Finnhub tool. |
+| AT-RF-03 | A batch on an output root holding a run with another source policy exits 1 without running, and a memory source with another policy is not seeded. |
