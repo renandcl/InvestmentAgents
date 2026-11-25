@@ -108,6 +108,8 @@ class ReviewUnitTests(unittest.TestCase):
             )
         )
         self.assertEqual(batch("study", digest, "standalone")[0], 1)
+        with patch.object(main, "SOURCE_POLICY", "older-sources"):
+            self.assertEqual(batch("study", digest)[0], 1)
         self.assertEqual(calls, [])
 
     def test_report_follows_workflow_with_final_decision_last(self):

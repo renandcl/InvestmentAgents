@@ -16,6 +16,7 @@ from agents.hooks.specs import AGENT_SPECS
 from runtime.core.context import (
     MEMORY_EMBEDDING_MODEL,
     MEMORY_LLM_MODEL,
+    SOURCE_POLICY,
     identifier,
     utc_now,
 )
@@ -89,6 +90,7 @@ class StoreBase:
             "dataset_id": dataset.dataset_id,
             "dataset_hash": dataset.dataset_hash,
             "cutoff": format_instant(dataset.cutoff),
+            "source_policy": SOURCE_POLICY,
         }
         # Provenance is constructed by the runtime, not copied from environment/config.
         if set(provenance) != {
