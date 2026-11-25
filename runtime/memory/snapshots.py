@@ -13,7 +13,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agents.hooks.contracts import ContractError
-from runtime.core.context import MemoryMode, contained, validate_run_id
+from runtime.core.context import (
+    SOURCE_POLICY,
+    MemoryMode,
+    contained,
+    validate_run_id,
+)
 from runtime.core.errors import StateStoreUnavailable
 from runtime.core.types import ArtifactRecord
 from runtime.memory.models import MemoryRecord, MemorySnapshot, MemorySource
@@ -104,6 +109,7 @@ def load_seeds(runtime: RunRuntime, agent_id: str) -> MemorySnapshot:
                     raise ContractError("Invalid persistent memory source date")
                 if (
                     config.get("memory_mode") != MemoryMode.PERSISTENT
+                    or config.get("source_policy") != SOURCE_POLICY
                     or identity.get("ticker") != context.ticker
                     or identity.get("current_date", "") >= context.current_date
                     or not row["finished_at"]

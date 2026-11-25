@@ -140,6 +140,8 @@ class PersistentSeedTests(unittest.TestCase):
             {"outcome": "RUNNING"},
         ):
             completed_source(self.root, "2026-01-01", **options)
+        with patch("runtime.store.base.SOURCE_POLICY", "older-sources"):
+            completed_source(self.root, "2026-01-01")
         completed_source(self.root, "2026-02-01")
         completed_source(self.root, "2026-03-01")
         self.assertEqual(texts(load_seeds(self.target(), "trader")), [])

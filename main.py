@@ -13,7 +13,13 @@ from typing import TYPE_CHECKING, Any, Unpack
 
 from agents.hooks.contracts import ContractError
 from agents.investment_manager.agent import InvestmentManager
-from runtime.core.context import REPO_ROOT, RunConfig, contained, identifier
+from runtime.core.context import (
+    REPO_ROOT,
+    SOURCE_POLICY,
+    RunConfig,
+    contained,
+    identifier,
+)
 from runtime.core.errors import RunExecutionError, StateStoreUnavailable
 from runtime.core.logging import configure_logging
 from runtime.execution.lifecycle import create_run
@@ -60,6 +66,7 @@ def recorded_runs(folder: Path) -> list[dict[str, Any]]:
                 "dataset": (
                     json.loads(config).get("dataset_id"),
                     json.loads(config).get("dataset_hash"),
+                    json.loads(config).get("source_policy"),
                 ),
             }
         )
@@ -118,14 +125,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (ContractError, OSError) as error:
         print(f"Dataset refused: {error}")
         return 1
-    dataset = (args.dataset_id, args.dataset_hash)
+    dataset = (args.dataset_id, args.dataset_hash, SOURCE_POLICY)
     folders = (
         [output_root, *(p for p in output_root.iterdir() if p.is_dir())]
         if output_root.is_dir()
         else []
     )
     if any(run["dataset"] != dataset for f in folders for run in recorded_runs(f)):
-        print(f"Output root {output_root} holds runs of another dataset")
+        print(
+            f"Output root {output_root} holds runs of another dataset or source policy"
+        )
         return 1
     options: RunConfigOptions = {
         "dataset_id": args.dataset_id,
