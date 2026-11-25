@@ -281,6 +281,7 @@ class ExtractDatasetTests(unittest.TestCase):
 
 
 FORM4 = """<ownershipDocument>
+<issuer><issuerCik>0000320193</issuerCik></issuer>
 <reportingOwner>
 <reportingOwnerId><rptOwnerName>KONDO CHRIS</rptOwnerName></reportingOwnerId>
 <reportingOwnerRelationship><officerTitle>Principal Accounting Officer</officerTitle>
@@ -411,6 +412,7 @@ class FundamentalsCaptureTests(unittest.TestCase):
 
     def test_form4_lines_keep_their_footnotes_and_need_the_index(self) -> None:
         service = edgar_service("filings_service")
+        write_slice(self.raw, "cik", {"cik": 320193})
         write_slice(self.raw, "submissions", submissions(FILING))
         write_slice(self.raw, f"form4-{FILING['accessionNumber']}", {"xml": FORM4})
         records = service.normalize({}, self.raw)
@@ -428,6 +430,33 @@ class FundamentalsCaptureTests(unittest.TestCase):
         self.assertEqual((entry["records"], entry["required_start"]), (3, "2025-12-10"))
         missing = service.coverage(request, self.raw / "missing")["2026-01-09"]
         self.assertFalse(missing["form4_transactions"]["coverage_rule_met"])
+
+    def test_form4_keeps_only_the_issuer_older_pages_and_fails_on_gaps(self) -> None:
+        service = edgar_service("filings_service")
+        other = {**FILING, "accessionNumber": "other-issuer"}
+        paged = {**FILING, "accessionNumber": "paged"}
+        index = submissions(FILING, other)
+        page = "CIK0000320193-submissions-001.json"
+        index["filings"]["files"] = [
+            {"name": page, "filingFrom": "2025-01-01", "filingTo": "2025-12-31"}
+        ]
+        write_slice(self.raw, "cik", {"cik": 320193})
+        write_slice(self.raw, "submissions", index)
+        request = {"candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")]}
+        self.assertEqual(service.sec.pages(self.raw, request["candidates"]), [page])
+        self.assertFalse(service.sec.indexed(self.raw, request))
+        write_slice(self.raw, page, submissions(paged)["filings"]["recent"])
+        self.assertTrue(service.sec.indexed(self.raw, request))
+        foreign = FORM4.replace("0000320193", "0001874178")
+        write_slice(self.raw, f"form4-{FILING['accessionNumber']}", {"xml": FORM4})
+        write_slice(self.raw, "form4-other-issuer", {"xml": foreign})
+        with self.assertRaisesRegex(ValueError, "form4-paged was not captured"):
+            service.normalize(request, self.raw)
+        write_slice(self.raw, "form4-paged", {"xml": FORM4})
+        accessions = {
+            r.payload["Accession"] for r in service.normalize(request, self.raw)
+        }
+        self.assertEqual(accessions, {FILING["accessionNumber"], "paged"})
 
     def test_filing_requests_send_the_contact_and_pause(self) -> None:
         service = edgar_service("filings_service")

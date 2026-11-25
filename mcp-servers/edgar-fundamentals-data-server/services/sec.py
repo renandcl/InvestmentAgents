@@ -15,6 +15,7 @@ from runtime.providers.timecut import NEW_YORK, Record, parse_instant
 
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
+PAGE_URL = "https://data.sec.gov/submissions/{name}"
 ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{folder}/{name}"
 CIK_SLICE = "cik"
 SUBMISSIONS_SLICE = "submissions"
@@ -40,20 +41,61 @@ def cik(ticker: str, output: Path) -> int:
     return read_slice(output, CIK_SLICE)["cik"]
 
 
-def fetch_submissions(ticker: str, output: Path) -> int:
-    number = cik(ticker, output)
+def pages(raw: Path, candidates: list[dict[str, str]]) -> list[str]:
+    """Older index pages whose filing dates overlap a candidate's lookback."""
+    cutoffs = [parse_instant(c["cutoff"]) for c in candidates]
+    first = (min(cutoffs) - timedelta(days=LOOKBACK_DAYS)).date().isoformat()
+    last = max(cutoffs).date().isoformat()
+    return [
+        page["name"]
+        for page in read_slice(raw, SUBMISSIONS_SLICE)["filings"].get("files", [])
+        if page["filingTo"] >= first and page["filingFrom"] <= last
+    ]
+
+
+def fetch_submissions(request: dict[str, Any], output: Path) -> int:
+    number = cik(request["ticker"], output)
     if not slice_finished(output, SUBMISSIONS_SLICE):
         index = get(SUBMISSIONS_URL.format(cik=number)).json()
         write_slice(output, SUBMISSIONS_SLICE, index)
+    for name in pages(output, request["candidates"]):
+        if not slice_finished(output, name):
+            write_slice(output, name, get(PAGE_URL.format(name=name)).json())
     return number
 
 
+def indexed(raw: Path, request: dict[str, Any]) -> bool:
+    """The main index and every older page the candidates need were captured."""
+    return slice_finished(raw, SUBMISSIONS_SLICE) and all(
+        slice_finished(raw, name) for name in pages(raw, request["candidates"])
+    )
+
+
 def filings(raw: Path, forms: tuple[str, ...]) -> list[dict[str, Any]]:
+    """Recent and captured older index rows of these forms, once per accession."""
     if not slice_finished(raw, SUBMISSIONS_SLICE):
         return []
-    recent = read_slice(raw, SUBMISSIONS_SLICE)["filings"]["recent"]
-    rows = [dict(zip(recent, values)) for values in zip(*recent.values())]
-    return [row for row in rows if row["form"] in forms]
+    index = read_slice(raw, SUBMISSIONS_SLICE)["filings"]
+    tables = [index["recent"]] + [
+        read_slice(raw, page["name"])
+        for page in index.get("files", [])
+        if slice_finished(raw, page["name"])
+    ]
+    rows = {}
+    for table in tables:
+        for values in zip(*table.values()):
+            row = dict(zip(table, values))
+            rows.setdefault(row["accessionNumber"], row)
+    return [row for row in rows.values() if row["form"] in forms]
+
+
+def captured(raw: Path, request: dict[str, Any], name: str, filing: dict) -> bool:
+    """A wanted filing must be captured; build fails rather than freeze a gap."""
+    if slice_finished(raw, name):
+        return True
+    if wanted(filing, request.get("candidates", [])):
+        raise ValueError(f"{name} was not captured; resume the capture")
+    return False
 
 
 def accepted(filing: dict[str, Any]) -> datetime:
@@ -76,7 +118,7 @@ def coverage(
     request: dict[str, Any], raw: Path, source: str, records: list[Record]
 ) -> dict[str, dict[str, Any]]:
     """The index must be reachable; a window with no filing is reachable but empty."""
-    reachable = slice_finished(raw, SUBMISSIONS_SLICE)
+    reachable = indexed(raw, request)
     entries = {}
     for candidate in request["candidates"]:
         cutoff = parse_instant(candidate["cutoff"])

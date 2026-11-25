@@ -4,6 +4,7 @@ import importlib.util
 import json
 import sys
 import unittest
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -447,11 +448,14 @@ class TimeCutSourceTests(unittest.TestCase):
         edgar = load_service("edgar-fundamentals-data-server")
         text = edgar.serve_transactions(self.copy, "AAPL", LAST)
         self.assertIn("F (shares withheld for tax or exercise price, not a sale)", text)
-        self.assertIn("S (open-market sale)", text)
+        self.assertIn("S (open-market or private sale)", text)
         self.assertIn("M (RSU vesting or option exercise, not a purchase)", text)
         self.assertIn("[1] No shares were sold.", text)
         self.assertIn("kept seller", text)
         self.assertNotIn("outside window", text)
+        older = replace(self.copy, files=frozenset())
+        text = edgar.serve_transactions(older, "AAPL", LAST)
+        self.assertEqual(text, "No data available (source_missing).")
 
     def test_market_table_is_weekly_and_indicators_use_unrounded_bars(self):
         market = load_service("yfin-market-data-server").serve
