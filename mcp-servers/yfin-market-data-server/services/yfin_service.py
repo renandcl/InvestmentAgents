@@ -1,13 +1,19 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yfinance as yf
 
 from runtime.providers.capture import read_slice, slice_finished, write_slice
-from runtime.providers.timecut import Record, admit, clamp, public_at_from_date
+from runtime.providers.timecut import (
+    NEW_YORK,
+    Record,
+    admit,
+    clamp,
+    public_at_from_date,
+)
 
 if TYPE_CHECKING:
     from runtime.providers.dataset import FrozenCopy
@@ -15,7 +21,7 @@ if TYPE_CHECKING:
 TOOL = "get_yfin_market_data"
 HISTORY_SLICE = "history"
 PRICE_COLUMNS = ("Open", "High", "Low", "Close", "Volume")
-LOOKBACK_DAYS = 730
+LOOKBACK_YEARS = 2
 
 
 def fetch(request: dict[str, Any], output: Path) -> None:
@@ -64,6 +70,16 @@ def weekly(bars: list[Record]) -> list[tuple[str, dict[str, float]]]:
     ]
 
 
+def lookback_days(cutoff: datetime) -> int:
+    """Days back to the same calendar date two years before the cutoff."""
+    day = cutoff.astimezone(NEW_YORK).date()
+    try:
+        earlier = day.replace(year=day.year - LOOKBACK_YEARS)
+    except ValueError:
+        earlier = day.replace(year=day.year - LOOKBACK_YEARS, day=28)
+    return (day - earlier).days
+
+
 def serve(copy: FrozenCopy, symbol: str, start_date: str, end_date: str) -> str:
     """Return the copy's weekly bars for inclusive New York dates, rounded to cents."""
     arguments = {"symbol": symbol, "start_date": start_date, "end_date": end_date}
@@ -73,7 +89,7 @@ def serve(copy: FrozenCopy, symbol: str, start_date: str, end_date: str) -> str:
         date.fromisoformat(start_date),
         date.fromisoformat(end_date),
         copy.binding.cutoff,
-        LOOKBACK_DAYS,
+        lookback_days(copy.binding.cutoff),
     )
     if window.miss_reason in ("invalid_window", "after_cutoff"):
         return copy.miss(TOOL, arguments, window.miss_reason)
