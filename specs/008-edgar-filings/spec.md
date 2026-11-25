@@ -46,9 +46,10 @@ Fetched for AAPL on 2026-11-24 from `data.sec.gov/submissions/CIK0000320193.json
   transaction codes it contains.
 - EF-005: Each 8-K is one `form8k_events` record with its items, their official titles
   and the plain text of the filing and its EX-99 exhibits.
-- EF-006: The news analyst gets `get_company_filings(ticker, start_date, end_date)` on the
-  EDGAR server. It serves at most 3 filings, newest first, with a 30-day lookback, and cuts
-  each to its first 6,000 characters with a note, so one call stays near 5,000 tokens.
+- EF-006: The news analyst gets `get_company_filings(ticker, end_date)` on the EDGAR
+  server. It serves the 30 days through `end_date`, because events are rare and a one-week
+  window missed an earnings 8-K by a day. It returns at most 3 filings, newest first, and
+  cuts each to its first 6,000 characters with a note, so one call stays near 5,000 tokens.
 - EF-007: Coverage for both sources requires only that the submissions index was
   reachable. A window with no filing is reachable but empty and does not break the
   calendar.
