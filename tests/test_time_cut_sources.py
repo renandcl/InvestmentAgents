@@ -534,12 +534,27 @@ class TimeCutSourceTests(unittest.TestCase):
             empty, CLAMP_NOTE.format(day=LAST) + "\nNo data available (no_records)."
         )
 
-    def test_market_table_rounds_and_indicators_use_unrounded_bars(self):
+    def test_market_table_is_weekly_and_indicators_use_unrounded_bars(self):
         market = load_service("yfin-market-data-server").serve
         indicators = load_service("stockstats-market-data-server").serve
         bars = [r for r in price_records() if r["id"] <= LAST]
-        close = round(bars[-1]["payload"]["Close"], 2)
-        self.assertIn(f"| {LAST} | {close} |", market(self.copy, "AAPL", LAST, LAST))
+        week = [r["payload"] for r in bars if r["id"] >= "2026-01-05"]
+        row = (
+            f"| {LAST} | {round(week[0]['Open'], 2)} | {round(week[-1]['High'], 2)} "
+            f"| {round(week[0]['Low'], 2)} | {round(week[-1]['Close'], 2)} "
+            f"| {sum(day['Volume'] for day in week)} |"
+        )
+        lines = market(self.copy, "AAPL", "2025-12-29", "2030-01-01").splitlines()
+        self.assertEqual(lines[-1], row)
+        self.assertTrue(lines[-2].startswith("| 2026-01-02 |"))
+        two_years = market(self.copy, "AAPL", "2024-01-09", LAST)
+        self.assertNotIn(LOOKBACK_NOTE.format(day="2024-01-09"), two_years)
+        self.assertEqual(self.misses(), [])
+        self.assertEqual(
+            market(self.copy, "AAPL", "2024-01-08", LAST).splitlines()[0],
+            LOOKBACK_NOTE.format(day="2024-01-09"),
+        )
+        self.assertEqual(self.misses(), ["before_lookback"])
         frame = pd.DataFrame(
             [
                 {"date": r["id"], **{k.lower(): v for k, v in r["payload"].items()}}

@@ -1,13 +1,13 @@
 # YFin Market Data MCP Server
 
-Yahoo Finance market data MCP server providing historical OHLCV (Open, High, Low, Close, Adj Close, Volume) for a given symbol and date range.
+Yahoo Finance market data MCP server providing weekly adjusted OHLCV (Open, High, Low, Close, Volume) for a given symbol and date range, at most two years back.
 
 ## Tool
 
 `get_yfin_market_data` – Parameters:
 - `symbol` (str): Ticker symbol, e.g. `AAPL`, `MSFT` (case-insensitive).
 - `start_date` (YYYY-MM-DD): Inclusive start date.
-- `end_date` (YYYY-MM-DD): Exclusive end boundary (Yahoo Finance semantics). Provide the day after the last desired bar if you want it included.
+- `end_date` (YYYY-MM-DD): Inclusive end date.
 
 Service defaults (not exposed as parameters): `adjust=True`, output format `markdown`. CSV output or raw (unadjusted) variants can be added later if needed.
 
