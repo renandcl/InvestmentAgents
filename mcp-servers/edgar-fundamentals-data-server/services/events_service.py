@@ -4,22 +4,14 @@ from __future__ import annotations
 
 import html
 import re
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from runtime.providers.capture import read_slice, slice_finished, write_slice
-from runtime.providers.timecut import Record, clamp
+from runtime.providers.timecut import Record, clamp, clamp_date
 
-from .filings_service import (
-    ARCHIVE_URL,
-    LOOKBACK_DAYS,
-    SUBMISSIONS_SLICE,
-    accepted,
-    filings,
-    get,
-    wanted,
-)
+from . import sec
 
 if TYPE_CHECKING:
     from runtime.providers.dataset import FrozenCopy
@@ -67,23 +59,21 @@ ITEMS = {
 
 def fetch(request: dict[str, Any], output: Path) -> None:
     """Store each 8-K's primary document and the exhibits its index types EX-99."""
-    cik = read_slice(output, "companyfacts")["cik"]
-    for filing in filings(output, EVENT_FORMS):
+    number = sec.fetch_submissions(request["ticker"], output)
+    for filing in sec.filings(output, EVENT_FORMS):
         accession = filing["accessionNumber"]
         name = f"8k-{accession}"
-        if slice_finished(output, name) or not wanted(filing, request["candidates"]):
+        if slice_finished(output, name) or not sec.wanted(
+            filing, request["candidates"]
+        ):
             continue
-        folder = accession.replace("-", "")
-        index = get(
-            ARCHIVE_URL.format(cik=cik, folder=folder, name=f"{accession}-index.htm")
-        )
-        primary = filing["primaryDocument"]
-        url = ARCHIVE_URL.format(cik=cik, folder=folder, name=primary)
+        index = sec.get(sec.archive(number, accession, f"{accession}-index.htm"))
+        primary = sec.get(sec.archive(number, accession, filing["primaryDocument"]))
         exhibits = [
-            get(f"https://www.sec.gov{href}").text
+            sec.get(f"https://www.sec.gov{href}").text
             for href in EXHIBIT.findall(index.text)
         ]
-        document = {"index": index.text, "primary": get(url).text, "exhibits": exhibits}
+        document = {"index": index.text, "primary": primary.text, "exhibits": exhibits}
         write_slice(output, name, document)
 
 
@@ -102,10 +92,8 @@ def text(document: dict[str, Any]) -> str:
 
 
 def normalize(request: dict[str, Any], raw: Path) -> list[Record]:
-    if not slice_finished(raw, SUBMISSIONS_SLICE):
-        return []
     records = []
-    for filing in filings(raw, EVENT_FORMS):
+    for filing in sec.filings(raw, EVENT_FORMS):
         name = f"8k-{filing['accessionNumber']}"
         if not slice_finished(raw, name):
             continue
@@ -116,53 +104,43 @@ def normalize(request: dict[str, Any], raw: Path) -> list[Record]:
             "Text": text(read_slice(raw, name)),
         }
         records.append(
-            Record(filing["accessionNumber"], accepted(filing), SOURCE, payload)
+            Record(filing["accessionNumber"], sec.accepted(filing), SOURCE, payload)
         )
     return records
 
 
 def coverage(request: dict[str, Any], raw: Path) -> dict[str, dict[str, Any]]:
-    reachable = slice_finished(raw, SUBMISSIONS_SLICE)
-    return {
-        candidate["date"]: {
-            SOURCE: {"reachable": reachable, "coverage_rule_met": reachable}
-        }
-        for candidate in request["candidates"]
-    }
+    return sec.coverage(request, raw, SOURCE, normalize(request, raw))
 
 
-def serve(copy: FrozenCopy, ticker: str, start_date: str, end_date: str) -> str:
-    """The newest 8-K filings accepted in the window, each cut to its first 6,000 characters."""
-    arguments = {"ticker": ticker, "start_date": start_date, "end_date": end_date}
+def serve(copy: FrozenCopy, ticker: str, end_date: str) -> str:
+    """The newest 8-K filings accepted in the 30 days through end_date, each cut to 6,000 characters."""
+    arguments = {"ticker": ticker, "end_date": end_date}
     if not copy.owns(ticker):
         return copy.miss(TOOL, arguments, "other_ticker")
-    window = clamp(
-        date.fromisoformat(start_date),
-        date.fromisoformat(end_date),
-        copy.binding.cutoff,
-        LOOKBACK_DAYS,
-    )
-    if window.miss_reason in ("invalid_window", "after_cutoff"):
-        return copy.miss(TOOL, arguments, window.miss_reason)
+    day, notes = clamp_date(date.fromisoformat(end_date), copy.binding.cutoff)
+    start = day - timedelta(days=sec.LOOKBACK_DAYS - 1)
+    window = clamp(start, day, copy.binding.cutoff, sec.LOOKBACK_DAYS)
+    notes = (*notes, *window.notes)
     if window.miss_reason:
         copy.miss(TOOL, arguments, window.miss_reason)
     events = copy.window(SOURCE, window)[:FILING_CAP]
     if not events:
-        return copy.miss(TOOL, arguments, "no_records", window.notes)
+        return copy.miss(TOOL, arguments, "no_records", notes)
     output = [
-        *window.notes,
+        *notes,
         f"## 8-K filings for {copy.binding.ticker} accepted from {window.start}"
         f" to {window.end}",
     ]
     for event in events:
-        text = event.payload["Text"]
+        body = event.payload["Text"]
         output += [
             f"\n### 8-K accepted {event.public_at:%Y-%m-%d %H:%M} UTC",
             "Items: " + "; ".join(event.payload["Items"]),
-            text[:TEXT_CAP],
+            body[:TEXT_CAP],
         ]
-        if len(text) > TEXT_CAP:
+        if len(body) > TEXT_CAP:
             output.append(
-                f"Note: text cut at {TEXT_CAP:,} of {len(text):,} characters."
+                f"Note: text cut at {TEXT_CAP:,} of {len(body):,} characters."
             )
     return "\n".join(output) + "\n"

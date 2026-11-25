@@ -846,7 +846,7 @@ inclusive New York dates, but date descriptions do not name the time zone. A rev
 | `get_stockstats_indicators_report` | Today's text | `curr_date`, `look_back_days` from the clamped date | None |
 | `get_edgar_balance_sheet`, `get_edgar_cashflow`, `get_edgar_income_statement` | Today's text, latest admitted statement | `curr_date` | New tools |
 | `get_insider_transactions` | Form 4 lines grouped by filing, codes explained, footnotes once per filing, at most 100 lines | `curr_date`, 30 days by acceptance time | Moves to the EDGAR server |
-| `get_company_filings` | At most 3 filings, newest first, with item titles and text from the first item, each cut at 6,000 characters with a note | `start_date`, `end_date`, 30-day lookback | New tool for the news analyst |
+| `get_company_filings` | At most 3 filings, newest first, with item titles and text from the first item, each cut at 6,000 characters with a note | `end_date`, the 30 days through it | New tool for the news analyst |
 | `get_gdelt_news` | `### <title>`, `Source: <domain> \| Date: <seendate>`, `URL: <url>` | `start_date`, `end_date` | New tool |
 | `get_reddit_sentiment` | JSON below | `start_date`, `end_date` | No engagement data |
 

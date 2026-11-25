@@ -23,8 +23,8 @@ filing, with each transaction code explained and each cited footnote printed onc
 
 ### get_company_filings
 
-Takes `ticker`, `start_date` and `end_date` and returns at most three 8-K filings accepted in that window, newest
-first, at most 30 days back. Each shows its item titles and its text from the first item, followed by its EX-99
+Takes `ticker` and `end_date` and returns at most three 8-K filings accepted in the 30 days through `end_date`,
+newest first. Each shows its item titles and its text from the first item, followed by its EX-99
 exhibits, cut at 6,000 characters with a note.
 
 ## Study dataset capture

@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import os
 from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-
-import requests
 
 from runtime.providers.capture import read_slice, slice_finished, write_slice
 from runtime.providers.timecut import (
@@ -20,10 +17,11 @@ from runtime.providers.timecut import (
     public_at_from_date,
 )
 
+from .sec import cik, get
+
 if TYPE_CHECKING:
     from runtime.providers.dataset import FrozenCopy
 
-TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 FACTS_SLICE = "companyfacts"
 FRESHNESS_DAYS = 120
@@ -85,22 +83,10 @@ STATEMENTS = {
 }
 
 
-def download(ticker: str) -> dict[str, Any]:
-    """The company's XBRL facts; SEC asks for a contact User-Agent."""
-    headers = {"User-Agent": os.environ["SEC_USER_AGENT"]}
-    listing = requests.get(TICKERS_URL, headers=headers, timeout=60)
-    listing.raise_for_status()
-    cik = next(
-        item["cik_str"] for item in listing.json().values() if item["ticker"] == ticker
-    )
-    facts = requests.get(FACTS_URL.format(cik=cik), headers=headers, timeout=60)
-    facts.raise_for_status()
-    return facts.json()
-
-
 def fetch(request: dict[str, Any], output: Path) -> None:
     if not slice_finished(output, FACTS_SLICE):
-        write_slice(output, FACTS_SLICE, download(request["ticker"]))
+        number = cik(request["ticker"], output)
+        write_slice(output, FACTS_SLICE, get(FACTS_URL.format(cik=number)).json())
 
 
 def _facts(companyfacts: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:

@@ -11,7 +11,11 @@ provider_context("edgar-fundamentals-data-server")
 
 from mcp.server.fastmcp import FastMCP
 
-from models import EdgarFinancialsParameters
+from models import (
+    CompanyFilingsParameters,
+    EdgarFinancialsParameters,
+    InsiderTransactionsParameters,
+)
 from runtime.providers.dataset import FrozenCopy
 from services import serve, serve_events, serve_transactions
 
@@ -95,27 +99,28 @@ async def get_insider_transactions(ticker: str, curr_date: str) -> str:
         str: each filing's transaction lines with their codes explained and footnotes
     """
     try:
-        return serve_transactions(copy, ticker, curr_date)
+        params = InsiderTransactionsParameters(ticker=ticker, curr_date=curr_date)
+        return serve_transactions(copy, params.ticker, params.curr_date)
     except Exception as e:
         return f"Error: {str(e)}"
 
 
 @mcp.tool()
-async def get_company_filings(ticker: str, start_date: str, end_date: str) -> str:
+async def get_company_filings(ticker: str, end_date: str) -> str:
     """
     Retrieve the company's own 8-K filings, such as earnings releases and leadership
-    changes, accepted by the SEC between start_date and end_date
+    changes, accepted by the SEC in the 30 days through end_date
 
     Args:
         ticker: ticker symbol
-        start_date: first acceptance date to include (yyyy-mm-dd)
         end_date: last acceptance date to include (yyyy-mm-dd)
 
     Returns:
         str: at most three filings, newest first, with their items and text
     """
     try:
-        return serve_events(copy, ticker, start_date, end_date)
+        params = CompanyFilingsParameters(ticker=ticker, end_date=end_date)
+        return serve_events(copy, params.ticker, params.end_date)
     except Exception as e:
         return f"Error: {str(e)}"
 

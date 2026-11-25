@@ -280,8 +280,6 @@ class ExtractDatasetTests(unittest.TestCase):
         self.assertFalse((output / "history.done").exists())
 
 
-EDGAR_PATH = "mcp-servers/edgar-fundamentals-data-server/services/edgar_service.py"
-FILINGS_PATH = "mcp-servers/edgar-fundamentals-data-server/services/filings_service.py"
 FORM4 = """<ownershipDocument>
 <reportingOwner>
 <reportingOwnerId><rptOwnerName>KONDO CHRIS</rptOwnerName></reportingOwnerId>
@@ -341,17 +339,18 @@ OLD_FILING = {
 }
 
 
-def edgar_services() -> Any:
+def edgar_service(name: str) -> Any:
+    """Load the EDGAR services package, whose modules share `sec.py`."""
     directory = Path("mcp-servers/edgar-fundamentals-data-server/services")
     spec = importlib.util.spec_from_file_location(
         "edgar_capture_services",
         directory / "__init__.py",
         submodule_search_locations=[str(directory)],
     )
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    package = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = package
+    spec.loader.exec_module(package)
+    return sys.modules[f"{spec.name}.{name}"]
 
 
 def submissions(*filings: dict[str, str]) -> dict[str, Any]:
@@ -372,7 +371,7 @@ class FundamentalsCaptureTests(unittest.TestCase):
         self.raw = Path(folder.name)
 
     def test_edgar_statements_use_each_filings_own_period(self) -> None:
-        service = load_service("edgar_capture_service", EDGAR_PATH)
+        service = edgar_service("edgar_service")
         units = {
             "NetIncomeLoss": [
                 fact("q2", "2026-04-30", "2026-03-28", 10, "2025-12-28"),
@@ -412,7 +411,7 @@ class FundamentalsCaptureTests(unittest.TestCase):
         self.assertFalse(entries["2026-09-04"]["edgar_income"]["coverage_rule_met"])
 
     def test_form4_lines_keep_their_footnotes_and_need_the_index(self) -> None:
-        service = load_service("filings_capture_service", FILINGS_PATH)
+        service = edgar_service("filings_service")
         write_slice(self.raw, "submissions", submissions(FILING))
         write_slice(self.raw, f"form4-{FILING['accessionNumber']}", {"xml": FORM4})
         records = service.normalize({}, self.raw)
@@ -426,19 +425,24 @@ class FundamentalsCaptureTests(unittest.TestCase):
         )
         self.assertEqual(format_instant(records[0].public_at), "2026-01-08T22:30:16Z")
         request = {"candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")]}
+        entry = service.coverage(request, self.raw)["2026-01-09"]["form4_transactions"]
+        self.assertEqual((entry["records"], entry["required_start"]), (3, "2025-12-10"))
         missing = service.coverage(request, self.raw / "missing")["2026-01-09"]
         self.assertFalse(missing["form4_transactions"]["coverage_rule_met"])
 
     def test_filing_requests_send_the_contact_and_pause(self) -> None:
-        service = load_service("filings_fetch_service", FILINGS_PATH)
-        write_slice(self.raw, "companyfacts", {"cik": 320193})
+        service = edgar_service("filings_service")
+        write_slice(self.raw, "cik", {"cik": 320193})
         response = Mock(text=FORM4)
         response.json.return_value = submissions(FILING, OLD_FILING)
-        request = {"candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")]}
+        request = {
+            "ticker": "AAPL",
+            "candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")],
+        }
         with (
             patch.dict(os.environ, {"SEC_USER_AGENT": "Study contact"}),
-            patch.object(service.requests, "get", return_value=response) as get,
-            patch.object(service.time, "sleep") as sleep,
+            patch.object(service.sec.requests, "get", return_value=response) as get,
+            patch.object(service.sec.time, "sleep") as sleep,
         ):
             service.fetch(request, self.raw)
             service.fetch(request, self.raw)
@@ -448,16 +452,14 @@ class FundamentalsCaptureTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in sleep.call_args_list], [0.12, 0.12])
 
     def test_8k_exhibits_are_found_by_index_type(self) -> None:
-        edgar_services()
-        events = sys.modules["edgar_capture_services.events_service"]
-        filings = sys.modules["edgar_capture_services.filings_service"]
+        events = edgar_service("events_service")
         filing = {
             **FILING,
             "form": "8-K",
             "primaryDocument": "nvda-8k.htm",
             "items": "2.02,9.01",
         }
-        write_slice(self.raw, "companyfacts", {"cik": 1045810})
+        write_slice(self.raw, "cik", {"cik": 1045810})
         write_slice(self.raw, "submissions", submissions(filing))
         pages = {
             "index.htm": '<td><a href="/a/q3fy26pr.htm">q3fy26pr.htm</a></td>'
@@ -471,11 +473,14 @@ class FundamentalsCaptureTests(unittest.TestCase):
         def respond(url: str, **kwargs: Any) -> Mock:
             return Mock(text=next(v for k, v in pages.items() if url.endswith(k)))
 
-        request = {"candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")]}
+        request = {
+            "ticker": "NVDA",
+            "candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")],
+        }
         with (
             patch.dict(os.environ, {"SEC_USER_AGENT": "Study contact"}),
-            patch.object(filings.requests, "get", side_effect=respond),
-            patch.object(filings.time, "sleep"),
+            patch.object(events.sec.requests, "get", side_effect=respond),
+            patch.object(events.sec.time, "sleep"),
         ):
             events.fetch(request, self.raw)
         [record] = events.normalize(request, self.raw)
