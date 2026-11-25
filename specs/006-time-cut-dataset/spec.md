@@ -42,8 +42,8 @@ acceptance criteria.
   retries stops that ticker's chain, and a restart never repeats a succeeded date.
 - TC-011: The author runs the Reddit purge manually after the study finishes. It covers the
   capture, the dataset and nested study runs, and new runs on a purged dataset are refused.
-- TC-012: The price table tool serves weekly bars for at most the 730 days before the
-  cutoff. A week runs Monday to Friday and is labeled with its last admitted trading day,
+- TC-012: The price table tool serves weekly bars from at most two calendar years before
+  the cutoff. A week runs Monday to Friday and is labeled with its last admitted trading day,
   so the cutoff week is partial. Earlier start dates are clamped and recorded as misses.
 
 Out of scope: full point-in-time reconstruction, corporate actions and raw prices, the
@@ -64,4 +64,4 @@ the dataset, and forward collection on a schedule.
 | AT-08 | Coverage separates reachable-but-empty from unreachable, applies each source's coverage rule, including the three-of-five Reddit rule, and yields one calendar shared by all tickers. | 2–5 |
 | AT-09 | The manual purge removes Reddit content from the capture, the dataset and nested study runs, and new runs on a purged dataset are refused. | 5–6 |
 | AT-10 | A date that still fails after two retries stops that ticker's chain and reports it as incomplete, a restart continues without repeating a succeeded date, and an output root holding another dataset's runs is refused. | 6 |
-| AT-11 | Daily bars aggregate into Monday-to-Friday weeks labeled by their last admitted day, the cutoff week stays partial, and a start more than 730 days before the cutoff is clamped and logged as `before_lookback`. | 10 |
+| AT-11 | Daily bars aggregate into Monday-to-Friday weeks labeled by their last admitted day, the cutoff week stays partial, a start exactly two calendar years before the cutoff is served whole, and an earlier start is clamped and logged as `before_lookback`. | 10 |
