@@ -13,7 +13,7 @@ from mcp.server.fastmcp import FastMCP
 
 from models import EdgarFinancialsParameters
 from runtime.providers.dataset import FrozenCopy
-from services import serve
+from services import serve, serve_transactions
 
 mcp = FastMCP("edgar-financial-data")
 copy = FrozenCopy.for_provider("edgar-fundamentals-data-server")
@@ -79,6 +79,25 @@ async def get_edgar_income_statement(ticker: str, freq: str, curr_date: str) -> 
     return statement(
         "get_edgar_income_statement", "edgar_income", ticker, freq, curr_date
     )
+
+
+@mcp.tool()
+async def get_insider_transactions(ticker: str, curr_date: str) -> str:
+    """
+    Retrieve insider transactions from the Form 4 filings a company's insiders filed
+    with the SEC in the 30 days through curr_date
+
+    Args:
+        ticker: ticker symbol
+        curr_date: last acceptance date to include (yyyy-mm-dd)
+
+    Returns:
+        str: each filing's transaction lines with their codes explained and footnotes
+    """
+    try:
+        return serve_transactions(copy, ticker, curr_date)
+    except Exception as e:
+        return f"Error: {str(e)}"
 
 
 if __name__ == "__main__":

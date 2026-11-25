@@ -155,7 +155,37 @@ def news_records():
             ("p3", LATE, AFTER),
         )
     ]
-    return {"gdelt_news": gdelt, "reddit_posts": reddit}
+    form4 = [
+        stamped(
+            "form4_transactions",
+            f"a{number}|0",
+            instant,
+            {
+                "Accession": f"a{number}",
+                "Form": "4",
+                "Owner": owner,
+                "Title": "CFO",
+                "Security": "Common Stock",
+                "Derivative": False,
+                "Date": "2026-01-05",
+                "Code": code,
+                "Shares": 100.0,
+                "Price": 10.0,
+                "Acquired or Disposed": "D",
+                "Held After": 900.0,
+                "Footnotes": footnotes,
+            },
+        )
+        for number, (owner, code, footnotes, instant) in enumerate(
+            (
+                ("outside window", "S", [], "2025-12-09T15:00:00Z"),
+                ("kept seller", "S", [], "2026-01-06T15:00:00Z"),
+                ("at-cutoff withholding", "F", ["No shares were sold."], CUTOFF),
+                (LATE, "S", [], AFTER),
+            )
+        )
+    ]
+    return {"gdelt_news": gdelt, "reddit_posts": reddit, "form4_transactions": form4}
 
 
 class TimeCutSourceTests(unittest.TestCase):
@@ -241,7 +271,29 @@ class TimeCutSourceTests(unittest.TestCase):
         ]
         gdelt = load_service("gdelt-news-data-server").serve
         reddit = load_service("reddit-news-data-server").serve
+        transactions = load_service("edgar-fundamentals-data-server").serve_transactions
         rows = statement_rows + [
+            (
+                "form4 on D",
+                transactions,
+                ("AAPL", DAY),
+                None,
+                "at-cutoff withholding",
+            ),
+            (
+                "form4 other ticker",
+                transactions,
+                ("MSFT", DAY),
+                "other_ticker",
+                None,
+            ),
+            (
+                "form4 no records",
+                transactions,
+                ("AAPL", "2025-06-01"),
+                "no_records",
+                None,
+            ),
             (
                 "gdelt later",
                 gdelt,
@@ -389,6 +441,14 @@ class TimeCutSourceTests(unittest.TestCase):
                 "### Inflation cools",
             ],
         )
+
+    def test_form4_explains_codes_and_numbers_footnotes(self):
+        edgar = load_service("edgar-fundamentals-data-server")
+        text = edgar.serve_transactions(self.copy, "AAPL", LAST)
+        self.assertIn("F (shares withheld for tax or exercise price, not a sale)", text)
+        self.assertIn("[1] No shares were sold.", text)
+        self.assertIn("kept seller", text)
+        self.assertNotIn("outside window", text)
 
     def test_market_table_is_weekly_and_indicators_use_unrounded_bars(self):
         market = load_service("yfin-market-data-server").serve

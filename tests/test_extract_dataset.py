@@ -8,7 +8,7 @@ from http.client import IncompleteRead
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import URLError
 
 import pandas as pd
@@ -114,7 +114,7 @@ class ExtractDatasetTests(unittest.TestCase):
                 sys.executable,
                 "-B",
                 str(sources),
-                "edgar_balance,edgar_cashflow,edgar_income",
+                "edgar_balance,edgar_cashflow,edgar_income,form4_transactions",
             ],
             "gdelt": [sys.executable, "-B", str(sources), "gdelt_news"],
             "reddit": [sys.executable, "-B", str(sources), "reddit_posts"],
@@ -281,6 +281,68 @@ class ExtractDatasetTests(unittest.TestCase):
 
 
 EDGAR_PATH = "mcp-servers/edgar-fundamentals-data-server/services/edgar_service.py"
+FILINGS_PATH = "mcp-servers/edgar-fundamentals-data-server/services/filings_service.py"
+FORM4 = """<ownershipDocument>
+<reportingOwner>
+<reportingOwnerId><rptOwnerName>KONDO CHRIS</rptOwnerName></reportingOwnerId>
+<reportingOwnerRelationship><officerTitle>Principal Accounting Officer</officerTitle>
+</reportingOwnerRelationship>
+</reportingOwner>
+<nonDerivativeTable>
+<nonDerivativeTransaction>
+<securityTitle><value>Common Stock</value></securityTitle>
+<transactionDate><value>2026-01-06</value></transactionDate>
+<transactionCoding><transactionCode>M</transactionCode></transactionCoding>
+<transactionAmounts><transactionShares><value>7371</value></transactionShares>
+<transactionAcquiredDisposedCode><value>A</value></transactionAcquiredDisposedCode>
+</transactionAmounts>
+<postTransactionAmounts><sharesOwnedFollowingTransaction><value>22469</value>
+</sharesOwnedFollowingTransaction></postTransactionAmounts>
+</nonDerivativeTransaction>
+<nonDerivativeTransaction>
+<securityTitle><value>Common Stock</value></securityTitle>
+<transactionDate><value>2026-01-06</value></transactionDate>
+<transactionCoding><transactionCode>F</transactionCode><footnoteId id="F2"/>
+</transactionCoding>
+<transactionAmounts><transactionShares><value>3619</value></transactionShares>
+<transactionPricePerShare><value>249.34</value></transactionPricePerShare>
+<transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode>
+</transactionAmounts>
+<postTransactionAmounts><sharesOwnedFollowingTransaction><value>18850</value>
+</sharesOwnedFollowingTransaction></postTransactionAmounts>
+</nonDerivativeTransaction>
+</nonDerivativeTable>
+<derivativeTable>
+<derivativeTransaction>
+<securityTitle><value>Restricted Stock Unit</value><footnoteId id="F1"/></securityTitle>
+<transactionDate><value>2026-01-06</value></transactionDate>
+<transactionCoding><transactionCode>M</transactionCode></transactionCoding>
+<transactionAmounts><transactionShares><value>1914</value></transactionShares>
+<transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode>
+</transactionAmounts>
+</derivativeTransaction>
+</derivativeTable>
+<footnotes>
+<footnote id="F1">Each restricted stock unit is one share of common stock.</footnote>
+<footnote id="F2">Shares withheld for taxes. No shares were sold.</footnote>
+</footnotes>
+</ownershipDocument>"""
+FILING = {
+    "accessionNumber": "0001631982-26-000009",
+    "form": "4",
+    "acceptanceDateTime": "2026-01-08T22:30:16.000Z",
+    "primaryDocument": "xslF345X05/form4.xml",
+}
+OLD_FILING = {
+    **FILING,
+    "accessionNumber": "old",
+    "acceptanceDateTime": "2025-11-01T22:30:16.000Z",
+}
+
+
+def submissions(*filings: dict[str, str]) -> dict[str, Any]:
+    recent = {key: [filing[key] for filing in filings] for key in FILING}
+    return {"filings": {"recent": recent}}
 
 
 def fact(accn: str, filed: str, end: str, val: int, start: str = "") -> dict:
@@ -334,6 +396,42 @@ class FundamentalsCaptureTests(unittest.TestCase):
         entries = service.coverage({"candidates": [fresh, stale]}, self.raw)
         self.assertTrue(entries["2026-08-28"]["edgar_income"]["coverage_rule_met"])
         self.assertFalse(entries["2026-09-04"]["edgar_income"]["coverage_rule_met"])
+
+    def test_form4_lines_keep_their_footnotes_and_need_the_index(self) -> None:
+        service = load_service("filings_capture_service", FILINGS_PATH)
+        write_slice(self.raw, "submissions", submissions(FILING))
+        write_slice(self.raw, f"form4-{FILING['accessionNumber']}", {"xml": FORM4})
+        records = service.normalize({}, self.raw)
+        self.assertEqual(
+            [(r.payload["Code"], r.payload["Derivative"]) for r in records],
+            [("M", False), ("F", False), ("M", True)],
+        )
+        self.assertEqual(
+            records[1].payload["Footnotes"],
+            ["Shares withheld for taxes. No shares were sold."],
+        )
+        self.assertEqual(format_instant(records[0].public_at), "2026-01-08T22:30:16Z")
+        request = {"candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")]}
+        missing = service.coverage(request, self.raw / "missing")["2026-01-09"]
+        self.assertFalse(missing["form4_transactions"]["coverage_rule_met"])
+
+    def test_filing_requests_send_the_contact_and_pause(self) -> None:
+        service = load_service("filings_fetch_service", FILINGS_PATH)
+        write_slice(self.raw, "companyfacts", {"cik": 320193})
+        response = Mock(text=FORM4)
+        response.json.return_value = submissions(FILING, OLD_FILING)
+        request = {"candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")]}
+        with (
+            patch.dict(os.environ, {"SEC_USER_AGENT": "Study contact"}),
+            patch.object(service.requests, "get", return_value=response) as get,
+            patch.object(service.time, "sleep") as sleep,
+        ):
+            service.fetch(request, self.raw)
+            service.fetch(request, self.raw)
+        self.assertEqual(get.call_count, 2)
+        for call in get.call_args_list:
+            self.assertEqual(call.kwargs["headers"], {"User-Agent": "Study contact"})
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [0.12, 0.12])
 
 
 GDELT_PATH = "mcp-servers/gdelt-news-data-server/services/gdelt_news_service.py"

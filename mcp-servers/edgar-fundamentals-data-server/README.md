@@ -1,7 +1,8 @@
 # EDGAR Fundamentals Data Server
 
 Serves balance sheets, cash flows and income statements from SEC EDGAR
-[XBRL company facts](https://www.sec.gov/search-filings/edgar-application-programming-interfaces). The tools read only
+[XBRL company facts](https://www.sec.gov/search-filings/edgar-application-programming-interfaces), and insider
+transactions from Form 4 filings. The tools read only
 the run's frozen study copy and never call SEC. Only `capture.py` calls SEC, which asks automated clients to identify
 themselves, so copy `.env.example` to `.env` and set `SEC_USER_AGENT` to a name and contact address before a capture.
 
@@ -15,8 +16,15 @@ Each takes `ticker`, `freq` (`annual` for 10-K, `quarterly` for 10-Q) and `curr_
 admitted statement filed on or before `curr_date`, an inclusive New York date. A `curr_date` after the run's cutoff
 is limited to the last admitted date, and the output says so.
 
+### get_insider_transactions
+
+Takes `ticker` and `curr_date` and returns every Form 4 line accepted in the 30 days through `curr_date`, grouped by
+filing, with each transaction code explained and each cited footnote printed once per filing.
+
 ## Study dataset capture
 
 For the frozen study dataset ([spec 006](../../specs/006-time-cut-dataset/spec.md)), `capture.py fetch` stores the
 company facts once per ticker and `capture.py normalize` turns each filing into `edgar_balance`, `edgar_cashflow` and
-`edgar_income` records, public from the filing date.
+`edgar_income` records, public from the filing date. It also stores the submissions index and each Form 4 accepted in
+the 30 days before a candidate's cutoff, and turns each transaction line into a `form4_transactions` record, public
+from its acceptance time ([spec 008](../../specs/008-edgar-filings/spec.md)).

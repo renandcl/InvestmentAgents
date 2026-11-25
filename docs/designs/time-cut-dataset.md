@@ -344,6 +344,7 @@ Every frozen record has the shape
 |---|---|---|
 | yfinance bars, stockstats | the bar's trading day (date-only rule) | full history |
 | SEC EDGAR statements | the filing's `filed` date (date-only rule) | all published statements |
+| SEC Form 4 lines ([spec 008](../../specs/008-edgar-filings/spec.md)) | the filing's `acceptanceDateTime` | 30 days |
 | GDELT articles | `seendate` (UTC, 15-minute steps) | 7 days |
 | Reddit posts | `created_utc` | 7 days |
 
@@ -443,6 +444,7 @@ cycle. `finance` is excluded from the Reddit count because it holds almost no ti
 |---|---|
 | Prices | Bars exist for the last trading day before D, for D and for the exit date. |
 | SEC EDGAR statements | The latest admitted 10-Q or 10-K statement was filed at most 120 days before the cutoff. |
+| SEC Form 4 lines | The submissions index was captured. A window with no filing is reported as `no_records` and does not break the calendar. |
 | GDELT | The window's request succeeded. A truncated window stays complete, and its per-day article counts are reported. |
 | Reddit | At least three of the five active subreddits (`stocks`, `investing`, `ValueInvesting`, `Daytrading`, `options`) reach `required_start` (7 days). A subreddit reaches it when each of its three searches holds an older post or returned fewer than 200 posts. `finance` is still captured and served, but does not count. |
 
@@ -762,8 +764,8 @@ data/datasets/<dataset-id>/copies/<copy-key>/coverage.json
 data/scoring/<dataset-id>/scoring.json
 ```
 
-*   Source keys: `prices`, `edgar_balance`, `edgar_cashflow`, `edgar_income`, `insider_transactions`,
-    `insider_sentiment`, `finnhub_news`, `gdelt_news`, `reddit_posts`.
+*   Source keys: `prices`, `edgar_balance`, `edgar_cashflow`, `edgar_income`, `form4_transactions`,
+    `gdelt_news`, `reddit_posts`.
 *   The ticker key is the first 16 hex characters of SHA-256 over the ticker. The copy key is the same over
     `<ticker>|<YYYY-MM-DD>`.
 *   The capture hash is SHA-256 over the sorted list of `<relative path>:<file hash>` lines.
@@ -811,6 +813,7 @@ The outer key in each example names the file; the file holds the value.
 |---|---|---|
 | `prices` | bar date | The date or close is missing |
 | `edgar_*` | `<freq>\|<Report Date>\|<Publish Date>`, where `freq` is `annual` (10-K) or `quarterly` (10-Q) | `filed` is missing or invalid |
+| `form4_transactions` | `<accession>\|<line number>` | None; the index supplies `acceptanceDateTime` |
 | `gdelt_news` | `<D>\|<URL>`, so each copy keeps only its own date's window | `seendate` is missing or invalid |
 | `reddit_posts` | post ID | `created_utc` is missing |
 
@@ -840,6 +843,7 @@ inclusive New York dates, but date descriptions do not name the time zone. A rev
 | `get_yfin_market_data` | Weekly table, rounded to 2 decimals: first Open, highest High, lowest Low, last Close, summed Volume | `start_date`, `end_date`, end inclusive, two-calendar-year lookback | Weekly bars, end date is inclusive |
 | `get_stockstats_indicators_report` | Today's text | `curr_date`, `look_back_days` from the clamped date | None |
 | `get_edgar_balance_sheet`, `get_edgar_cashflow`, `get_edgar_income_statement` | Today's text, latest admitted statement | `curr_date` | New tools |
+| `get_insider_transactions` | Form 4 lines grouped by filing, codes explained, footnotes once per filing, at most 100 lines | `curr_date`, 30 days by acceptance time | Moves to the EDGAR server |
 | `get_gdelt_news` | `### <title>`, `Source: <domain> \| Date: <seendate>`, `URL: <url>` | `start_date`, `end_date` | New tool |
 | `get_reddit_sentiment` | JSON below | `start_date`, `end_date` | No engagement data |
 
