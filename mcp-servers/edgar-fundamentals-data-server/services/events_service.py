@@ -71,7 +71,7 @@ def fetch(request: dict[str, Any], output: Path) -> None:
         index = sec.get(sec.archive(number, accession, f"{accession}-index.htm"))
         primary = sec.get(sec.archive(number, accession, filing["primaryDocument"]))
         exhibits = [
-            sec.get(f"https://www.sec.gov{href}").text
+            {"href": href, "text": sec.get(f"https://www.sec.gov{href}").text}
             for href in EXHIBIT.findall(index.text)
         ]
         document = {"index": index.text, "primary": primary.text, "exhibits": exhibits}
@@ -84,12 +84,21 @@ def plain(page: str) -> str:
     )
 
 
+def exhibit(page: str | dict[str, str]) -> str:
+    """Strip markup from HTML exhibits only; plain text keeps its < and > signs."""
+    if isinstance(page, str):  # captures that predate .txt exhibits hold HTML only
+        return plain(page)
+    if page["href"].lower().endswith(".txt"):
+        return " ".join(page["text"].split())
+    return plain(page["text"])
+
+
 def text(document: dict[str, Any]) -> str:
     """The 8-K from its first item, skipping the cover page, then each exhibit."""
     primary = plain(document["primary"])
     first = FIRST_ITEM.search(primary)
     pages = [primary[first.start() if first else 0 :]]
-    return "\n\n".join(pages + [plain(page) for page in document["exhibits"]])
+    return "\n\n".join(pages + [exhibit(page) for page in document["exhibits"]])
 
 
 def normalize(request: dict[str, Any], raw: Path) -> list[Record]:

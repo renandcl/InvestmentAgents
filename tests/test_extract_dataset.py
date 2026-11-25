@@ -505,7 +505,7 @@ class FundamentalsCaptureTests(unittest.TestCase):
             "nvda-8k.htm": "<ix:header>hidden facts</ix:header><p>FORM 8-K</p>"
             "<p>Item 2.02</p>",
             "q3fy26pr.htm": "<p>Record revenue</p>",
-            "letter.txt": "CFO letter",
+            "letter.txt": "CFO letter: revenue growth < 5%\nmargin > 10%",
         }
 
         def respond(url: str, **kwargs: Any) -> Mock:
@@ -530,7 +530,7 @@ class FundamentalsCaptureTests(unittest.TestCase):
             ],
         )
         self.assertIn("Record revenue", record.payload["Text"])
-        self.assertIn("CFO letter", record.payload["Text"])
+        self.assertIn("revenue growth < 5% margin > 10%", record.payload["Text"])
         gap = self.raw / "gap"
         write_slice(gap, "submissions", submissions(filing))
         with self.assertRaisesRegex(ValueError, "was not captured"):
