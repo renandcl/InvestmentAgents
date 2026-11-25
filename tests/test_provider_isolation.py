@@ -34,7 +34,7 @@ class CacheTests(unittest.TestCase):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.runtime = new_runtime(Path(self.tmp.name))
-        self.cache = RunCache.for_run(self.runtime, "finnhub-news-data-server")
+        self.cache = RunCache.for_run(self.runtime, "gdelt-news-data-server")
 
     def test_hashed_canonical_keys_and_atomic_concurrent_publication(self):
         query = "../../../../outside/C:\\escape:á"
@@ -126,14 +126,13 @@ class CacheTests(unittest.TestCase):
         )
 
     def test_child_environment_drops_parent_vendor_keys_and_binds_the_copy(self):
-        provider = "finnhub-news-data-server"
+        provider = "gdelt-news-data-server"
         root = Path(self.tmp.name) / "repository"
         server = root / "mcp-servers" / provider
         server.mkdir(parents=True)
         env_file = server / ".env"
         env_file.write_text("UNRELATED=1\n", encoding="utf-8")
         parent = {
-            "FINNHUB_API_KEY": "parent-token",  # pragma: allowlist secret
             "SEC_USER_AGENT": "parent agent",
             "REDDIT_CLIENT_SECRET": "parent-secret",  # pragma: allowlist secret
         }
@@ -165,7 +164,7 @@ class CacheTests(unittest.TestCase):
             os.environ, {"INVESTMENT_RUN_ID": "", "INVESTMENT_CACHE_ROOT": ""}
         ):
             with self.assertRaises(RunContextRequired):
-                provider_context("finnhub-news-data-server")
+                provider_context("gdelt-news-data-server")
         with patch.dict(
             os.environ,
             {
@@ -174,7 +173,7 @@ class CacheTests(unittest.TestCase):
             },
         ):
             with self.assertRaises(RunContextMismatch):
-                provider_context("finnhub-news-data-server")
+                provider_context("gdelt-news-data-server")
 
     def test_provider_bootstraps_and_legacy_report_demo_fail_before_initialization(
         self,
@@ -206,7 +205,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             script = Path(tmp) / "fake_mcp.py"
             script.write_text(
                 "import os\nfrom mcp.server.fastmcp import FastMCP\nfrom runtime.providers.cache import RunCache\n"
-                "cache=RunCache.for_provider('finnhub-news-data-server')\nmcp=FastMCP('offline')\n"
+                "cache=RunCache.for_provider('gdelt-news-data-server')\nmcp=FastMCP('offline')\n"
                 "@mcp.tool()\ndef read_cached(query: str) -> str:\n"
                 " key=cache.key('fake',{'query':query}); data=cache.read_json(key)\n"
                 " if data is None: data={'data':[os.environ['FAKE_VALUE']]}; cache.write_json(key,data)\n"
@@ -217,7 +216,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             environment = dict(os.environ)
             try:
                 for runtime, sentinel in zip(runtimes, ("sentinel-A", "sentinel-B")):
-                    parameters = server_parameters(runtime, "finnhub-news-data-server")
+                    parameters = server_parameters(runtime, "gdelt-news-data-server")
                     parameters.command = sys.executable
                     parameters.args = ["-B", str(script)]
                     parameters.env["FAKE_VALUE"] = sentinel
@@ -225,7 +224,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                         "runtime.providers.mcp.server_parameters",
                         return_value=parameters,
                     ):
-                        clients.append(start_mcp(runtime, "finnhub-news-data-server"))
+                        clients.append(start_mcp(runtime, "gdelt-news-data-server"))
                 for client, sentinel in zip(clients, ("sentinel-A", "sentinel-B")):
                     for number in range(2):
                         result = client.call_tool_sync(
@@ -250,7 +249,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             first, second = Mock(), Mock()
             second.start.side_effect = RuntimeError("partial startup")
             with patch("runtime.providers.mcp.MCPClient", side_effect=[first, second]):
-                start_mcp(runtime, "finnhub-news-data-server")
+                start_mcp(runtime, "gdelt-news-data-server")
                 with self.assertRaises(RuntimeError):
                     start_mcp(runtime, "reddit-news-data-server")
             self.assertFalse(await runtime.resources.close())
@@ -272,14 +271,14 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             partial.stop.side_effect = lambda *args: order.append("partial")
 
             def factory(*, runtime):
-                start_mcp(runtime, "finnhub-news-data-server")
+                start_mcp(runtime, "gdelt-news-data-server")
                 start_mcp(runtime, "reddit-news-data-server")
                 raise AssertionError("Construction must fail before invocation")
 
             with patch(
                 "runtime.providers.mcp.MCPClient", side_effect=[other, first, partial]
             ):
-                start_mcp(other_runtime, "finnhub-news-data-server")
+                start_mcp(other_runtime, "gdelt-news-data-server")
                 try:
                     with self.assertRaises(RunExecutionError) as caught:
                         await failing_runtime.execute(

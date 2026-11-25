@@ -14,7 +14,7 @@ from urllib.error import URLError
 import pandas as pd
 
 from runtime.core.errors import InvalidRunConfig
-from runtime.providers.capture import window_coverage, write_slice
+from runtime.providers.capture import write_slice
 from runtime.providers.timecut import format_instant
 from runtime.store.artifacts import hash_file
 from utils.extract_dataset import (
@@ -116,13 +116,6 @@ class ExtractDatasetTests(unittest.TestCase):
                 str(sources),
                 "edgar_balance,edgar_cashflow,edgar_income",
             ],
-            "finnhub_fundamentals": [
-                sys.executable,
-                "-B",
-                str(sources),
-                "insider_transactions,insider_sentiment",
-            ],
-            "finnhub_news": [sys.executable, "-B", str(sources), "finnhub_news"],
             "gdelt": [sys.executable, "-B", str(sources), "gdelt_news"],
             "reddit": [sys.executable, "-B", str(sources), "reddit_posts"],
         }
@@ -175,6 +168,9 @@ class ExtractDatasetTests(unittest.TestCase):
         copy = self.root / "datasets/study/copies" / copy_key("AAPL", day["date"])
         prices = json.loads((copy / "prices.json").read_text(encoding="utf-8"))
         self.assertEqual(prices["records"][-1]["id"], "2025-12-11")
+        coverage = json.loads((copy / "coverage.json").read_text(encoding="utf-8"))
+        removed = {"insider_transactions", "insider_sentiment", "finnhub_news"}
+        self.assertFalse(removed & set(coverage))
         self.assertEqual(day["date"], "2025-12-12")
         self.assertEqual(day["exit"], "2025-12-19")
 
@@ -254,13 +250,13 @@ class ExtractDatasetTests(unittest.TestCase):
 
     def test_only_fetch_receives_vendor_keys(self) -> None:
         keys = {
-            "FINNHUB_API_KEY": "fixture",  # pragma: allowlist secret
+            "SEC_USER_AGENT": "fixture",
             "REDDIT_CLIENT_ID": "fixture",
         }
         with patch.dict(os.environ, keys):
-            self.assertIn("FINNHUB_API_KEY", child_environment("fetch"))
+            self.assertIn("SEC_USER_AGENT", child_environment("fetch"))
             offline = child_environment("normalize")
-        self.assertNotIn("FINNHUB_API_KEY", offline)
+        self.assertNotIn("SEC_USER_AGENT", offline)
         self.assertNotIn("REDDIT_CLIENT_ID", offline)
 
     def test_provider_gap_excludes_date_from_shared_calendar(self) -> None:
@@ -285,7 +281,6 @@ class ExtractDatasetTests(unittest.TestCase):
 
 
 EDGAR_PATH = "mcp-servers/edgar-fundamentals-data-server/services/edgar_service.py"
-FUNDAMENTALS = "mcp-servers/finnhub-fundamentals-data-server/services"
 
 
 def fact(accn: str, filed: str, end: str, val: int, start: str = "") -> dict:
@@ -340,61 +335,8 @@ class FundamentalsCaptureTests(unittest.TestCase):
         self.assertTrue(entries["2026-08-28"]["edgar_income"]["coverage_rule_met"])
         self.assertFalse(entries["2026-09-04"]["edgar_income"]["coverage_rule_met"])
 
-    def test_insider_transactions_split_saturated_pages(self) -> None:
-        service = load_service(
-            "insider_transactions_capture",
-            f"{FUNDAMENTALS}/insider_transactions_service.py",
-        )
-        rows = [
-            {"id": str(n), "name": "A", "filingDate": "2026-01-05"} for n in range(3)
-        ]
-        late = {"id": "9", "transactionDate": "2025-10-01", "filingDate": "2026-01-20"}
-
-        def transactions(ticker: str, start: str, end: str) -> dict:
-            found = [r for r in [*rows, late] if start <= r["filingDate"] <= end]
-            return {"data": found}
-
-        request = {
-            "ticker": "AAPL",
-            "candidates": [candidate("2026-01-23", "2026-01-23T05:00:00Z")],
-        }
-        key = {"FINNHUB_API_KEY": "fixture"}  # pragma: allowlist secret
-        with (
-            patch.dict(os.environ, key),
-            patch.object(service, "INSIDER_PAGE_MAX", 2),
-            patch.object(service.finnhub, "Client") as client,
-        ):
-            client.return_value.stock_insider_transactions.side_effect = transactions
-            service.fetch(request, self.raw)
-            entry = service.coverage(request, self.raw)["2026-01-23"]
-        self.assertTrue(entry["truncated"])
-        self.assertFalse(entry["coverage_rule_met"])
-        old_page = {
-            "start": "2025-11-24",
-            "end": "2025-11-24",
-            "saturated": True,
-            "rows": [],
-        }
-        late_lag = window_coverage(
-            [], [old_page], request["candidates"][0], 30, 2, 0, 30
-        )
-        self.assertFalse(late_lag["coverage_rule_met"])
-        filed = {r.id.split("|")[0]: r for r in service.normalize(request, self.raw)}
-        self.assertEqual(format_instant(filed["9"].public_at), "2026-01-21T04:59:59Z")
-
-    def test_insider_sentiment_is_public_on_third_weekday(self) -> None:
-        service = load_service(
-            "insider_sentiment_capture",
-            f"{FUNDAMENTALS}/insider_sentiment_service.py",
-        )
-        write_slice(self.raw, "insider_sentiment", [{"year": 2025, "month": 12}])
-        (record,) = service.normalize({}, self.raw)
-        self.assertEqual(record.id, "2025-12")
-        self.assertEqual(format_instant(record.public_at), "2026-01-06T04:59:59Z")
-
 
 GDELT_PATH = "mcp-servers/gdelt-news-data-server/services/gdelt_news_service.py"
-NEWS_PATH = "mcp-servers/finnhub-news-data-server/services/finnhub_news_service.py"
 
 
 class NewsCaptureTests(unittest.TestCase):
@@ -406,25 +348,6 @@ class NewsCaptureTests(unittest.TestCase):
             "ticker": "AAPL",
             "candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")],
         }
-
-    def test_finnhub_news_is_public_at_its_epoch(self) -> None:
-        service = load_service("finnhub_news_capture", NEWS_PATH)
-        rows = [{"id": 7, "datetime": 1767934800}, {"id": 8, "datetime": None}]
-        write_slice(
-            self.raw,
-            "finnhub_news-2026-01-02-2026-01-08",
-            {
-                "start": "2026-01-02",
-                "end": "2026-01-08",
-                "saturated": False,
-                "rows": rows,
-            },
-        )
-        (record,) = service.normalize(self.request, self.raw)
-        self.assertEqual(format_instant(record.public_at), "2026-01-09T05:00:00Z")
-        entry = service.coverage(self.request, self.raw)["2026-01-09"]["finnhub_news"]
-        self.assertEqual((entry["records"], entry["dropped_rows"]), (1, 1))
-        self.assertTrue(entry["coverage_rule_met"])
 
     def test_gdelt_cuts_late_articles_and_keeps_truncated_window(self) -> None:
         service = load_service("gdelt_capture", GDELT_PATH)

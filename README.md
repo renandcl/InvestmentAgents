@@ -8,7 +8,7 @@ This project implements a multi-agent system for investment analysis. It orchest
 - **Automated Workflow**: Runs a complete investment decision from data gathering to final decision.
 - **Report Generation**: Generates detailed Markdown reports for each analysis session.
 - **Independent runs**: Each analysis has its own state, sessions, caches and report.
-- **Model Context Protocol (MCP) Integration**: Leverages MCP servers for data retrieval from various sources (e.g., Finnhub, SEC EDGAR).
+- **Model Context Protocol (MCP) Integration**: Leverages MCP servers for data retrieval from various sources (e.g., SEC EDGAR, GDELT).
 
 ## Architecture
 
@@ -109,10 +109,6 @@ Pass `memory_mode="RUN_ONLY"` for one-run memory or `memory_mode="OFF"` to disab
 
 **Note:** Some MCP servers located in `mcp-servers/` also require their own `.env` files. Please check the individual server directories for specific configuration requirements.
 
-### Data Preparation
-
-Some MCP servers require pre-downloading data before they can be used. You may need to run `download_data.py` scripts located in the `data/` subdirectory of specific MCP servers (e.g., `finnhub-news-data-server`, `finnhub-fundamentals-data-server`).
-
 ## Usage
 
 ### Running the Analysis
@@ -161,8 +157,8 @@ investment advice. Dependencies and the default models (`qwen3:8b`,
 `qwen3-embedding`) are permissively licensed. A hosted provider set through
 `*_BASE_URL` brings its own terms.
 
-The data sources are the real limit. Yahoo Finance (`yfinance`), the Finnhub
-free tier and Reddit's Data API are for personal, non-commercial use. SEC EDGAR and
+The data sources are the real limit. Yahoo Finance (`yfinance`) and Reddit's
+Data API are for personal, non-commercial use. SEC EDGAR and
 GDELT are free public sources; GDELT asks to be cited. Don't redistribute their data or publish run
 directories, and get licensed feeds before any commercial use. Set
 `REDDIT_USERNAME` for the user agent Reddit requires.

@@ -21,13 +21,11 @@ PROVIDERS = frozenset(
         "yfin-market-data-server",
         "stockstats-market-data-server",
         "edgar-fundamentals-data-server",
-        "finnhub-fundamentals-data-server",
-        "finnhub-news-data-server",
         "reddit-news-data-server",
         "gdelt-news-data-server",
     }
 )
-VENDOR_KEYS = ("FINNHUB_API_KEY", "SEC_USER_AGENT")
+VENDOR_KEYS = ("SEC_USER_AGENT",)
 
 
 def server_parameters(
