@@ -124,7 +124,9 @@ def fetch(request: dict[str, Any], output: Path) -> None:
             except Throttled:
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 until = datetime.now(timezone.utc) + COOLDOWN
-                marker.write_text(format_instant(until), "utf-8")
+                pending = marker.with_suffix(".pending")
+                pending.write_text(format_instant(until), "utf-8")
+                pending.replace(marker)
                 return
             if articles is not None:
                 write_slice(folder, name, articles)
