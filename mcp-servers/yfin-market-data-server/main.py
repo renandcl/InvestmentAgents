@@ -15,21 +15,22 @@ from models import YFinDataParameters
 from runtime.providers.dataset import FrozenCopy
 from services import serve
 
-mcp = FastMCP("yfin-market-data-server", "Frozen daily market data")
+mcp = FastMCP("yfin-market-data-server", "Frozen weekly market data")
 copy = FrozenCopy.for_provider("yfin-market-data-server")
 
 
 @mcp.tool()
 def get_yfin_market_data(symbol: str, start_date: str, end_date: str) -> str:
-    """Return daily adjusted OHLCV bars for a symbol.
+    """Return weekly adjusted OHLCV bars for a symbol, at most two years back.
 
     Args:
         symbol: Ticker symbol, e.g. AAPL
         start_date: Start date yyyy-mm-dd
         end_date: End date yyyy-mm-dd
 
-    Returns a markdown table with prices rounded to 2 decimals. Dates after the
-    data available for this analysis are limited, and the output says so.
+    Returns a markdown table with prices rounded to 2 decimals, one row per week
+    labeled by its last trading day. Dates outside the data available for this
+    analysis are limited, and the output says so.
     """
     try:
         params = YFinDataParameters(
