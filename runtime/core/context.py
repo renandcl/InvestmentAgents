@@ -30,7 +30,7 @@ MODEL_GROUPS = (
 MEMORY_LLM_MODEL = "qwen3:8b"
 MEMORY_EMBEDDING_MODEL = "qwen3-embedding:0.6b"
 # Names the analysts' tool and source set; change it whenever that set changes.
-SOURCE_POLICY = "008-form4-insiders"
+SOURCE_POLICY = "008-8k-news-filings"
 
 
 class MemoryMode(StrEnum):
