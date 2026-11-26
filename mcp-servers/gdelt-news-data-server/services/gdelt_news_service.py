@@ -135,9 +135,16 @@ def _download(slot: datetime) -> dict[str, Any] | None:
     return {"missing": False, "pools": _filter(text)}
 
 
+def _start(cutoff: datetime) -> datetime:
+    """New York midnight 7 days before the cutoff, the tool's first searchable instant."""
+    return (cutoff.astimezone(NEW_YORK) - timedelta(days=LOOKBACK_DAYS)).astimezone(
+        timezone.utc
+    )
+
+
 def _window_slots(item: dict[str, str]) -> list[datetime]:
     cutoff = parse_instant(item["cutoff"])
-    return _slots(cutoff - timedelta(days=LOOKBACK_DAYS), cutoff)
+    return _slots(_start(cutoff), cutoff)
 
 
 def fetch(request: dict[str, Any], output: Path) -> None:
@@ -184,7 +191,7 @@ def _window(
     request: dict[str, Any], raw: Path, item: dict[str, str]
 ) -> tuple[list[Record], dict[str, Any]]:
     cutoff = parse_instant(item["cutoff"])
-    start = cutoff - timedelta(days=LOOKBACK_DAYS)
+    start = _start(cutoff)
     folder = raw.parent / "slots"
     rows: dict[str, list[dict[str, Any]]] = {"ticker": [], "macro": []}
     reachable = True
