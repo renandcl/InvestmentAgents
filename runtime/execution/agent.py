@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypedDict
 from uuid import uuid4
 
-from strands import Agent
+from openai import APIError, APIStatusError
+from strands import Agent, ModelRetryStrategy
 
 from agents.debates.state import RoundContext
 from agents.hooks.contracts import ContractError
@@ -101,12 +102,21 @@ class Invocation:
     debate_handle: DebateHandle | None = None
 
 
+class ProviderRetryStrategy(ModelRetryStrategy):
+    """Also retries provider failures, such as an HTTP 500 sent within a stream."""
+
+    def is_retryable(self, exception: Exception) -> bool:
+        if isinstance(exception, APIStatusError):
+            return exception.status_code >= 500
+        return isinstance(exception, APIError) or super().is_retryable(exception)
+
+
 class RunAgent(Agent):
     def __init__(self, *, runtime: RunRuntime, **kwargs: Any) -> None:
         self.runtime = require_runtime(runtime)
         self._invocation_gate = InvocationGate()
         self._active_invocation: Invocation | None = None
-        super().__init__(**kwargs)
+        super().__init__(retry_strategy=ProviderRetryStrategy(), **kwargs)
 
     def _prepare_invocation(
         self, invocation_state: dict[str, Any] | None
