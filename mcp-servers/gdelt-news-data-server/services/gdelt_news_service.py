@@ -10,11 +10,18 @@ from datetime import date, datetime, timedelta, timezone
 from http.client import HTTPException
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from runtime.providers.capture import slice_finished, write_slice
-from runtime.providers.timecut import NEW_YORK, Record, clamp, parse_instant
+from runtime.providers.timecut import (
+    NEW_YORK,
+    Record,
+    clamp,
+    format_instant,
+    parse_instant,
+)
 from runtime.providers.universe import STUDY_COMPANIES
 
 if TYPE_CHECKING:
@@ -24,9 +31,11 @@ SOURCE = "gdelt_news"
 API_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
 LOOKBACK_DAYS = 7
 MAX_RECORDS = 250
-PAUSE_SECONDS = 20
+PAUSE_SECONDS = 6
 TIMEOUT_SECONDS = 60
-RETRY_WAITS = (30, 60, 120, 240)
+RETRY_WAITS = (30, 60)
+COOLDOWN = timedelta(minutes=30)
+THROTTLE_MARKER = "throttled-until"
 TOOL_MAX_RESULTS = 50
 EXTRA_NAMES = {"GOOGL": ("Google",)}
 TICKER_QUERIES = {
@@ -51,6 +60,10 @@ def _pools(request: dict[str, Any], raw: Path) -> dict[str, tuple[str, Path]]:
     }
 
 
+class Throttled(Exception):
+    """GDELT refused a request; retrying while blocked only extends the block."""
+
+
 def search(
     query: str,
     start: datetime,
@@ -58,7 +71,11 @@ def search(
     pause: int = PAUSE_SECONDS,
     waits: tuple[int, ...] = RETRY_WAITS,
 ) -> list[dict[str, Any]] | None:
-    """Articles GDELT first saw between start and end; None after exhausted retries."""
+    """Articles GDELT first saw between start and end; None after exhausted retries.
+
+    GDELT allows one request every 5 seconds and answers throttled requests with 429
+    or an empty 200 body; both raise Throttled instead of retrying.
+    """
     params = {
         "query": f"{query} sourcelang:english",
         "mode": "artlist",
@@ -73,23 +90,44 @@ def search(
         time.sleep(pause)
         try:
             with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-                return json.loads(response.read() or b"{}").get("articles") or []
-        except (OSError, HTTPException, ValueError):
+                body = json.loads(response.read() or b"{}")
+        except (OSError, HTTPException, ValueError) as error:
+            if isinstance(error, HTTPError) and error.code == 429:
+                raise Throttled from None
             if wait is None:
                 return None
             time.sleep(wait)
+            continue
+        if "articles" not in body:
+            raise Throttled
+        return body["articles"]
     return None
 
 
 def fetch(request: dict[str, Any], output: Path) -> None:
-    """An unreachable window is left unfinished, so a resumed capture retries it."""
+    """An unreachable window is left unfinished, so a resumed capture retries it.
+
+    A throttled reply stops every GDELT request of the capture for COOLDOWN.
+    """
+    marker = output.parent / THROTTLE_MARKER
+    now = datetime.now(timezone.utc)
+    if marker.exists() and parse_instant(marker.read_text("utf-8")) > now:
+        return
     for item in request["candidates"]:
         cutoff = parse_instant(item["cutoff"])
         for pool, (query, folder) in _pools(request, output).items():
             name = f"{pool}-{item['date']}"
             if slice_finished(folder, name):
                 continue
-            articles = search(query, cutoff - timedelta(days=LOOKBACK_DAYS), cutoff)
+            try:
+                articles = search(query, cutoff - timedelta(days=LOOKBACK_DAYS), cutoff)
+            except Throttled:
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                until = datetime.now(timezone.utc) + COOLDOWN
+                pending = marker.with_suffix(".pending")
+                pending.write_text(format_instant(until), "utf-8")
+                pending.replace(marker)
+                return
             if articles is not None:
                 write_slice(folder, name, articles)
 
@@ -141,7 +179,7 @@ def _window(
         "required_start": (cutoff.astimezone(NEW_YORK) - timedelta(days=LOOKBACK_DAYS))
         .date()
         .isoformat(),
-        "coverage_rule_met": reachable,
+        "coverage_rule_met": True,
         "per_day_articles": dict(sorted(days.items())),
         "dropped_rows": dropped,
     }
@@ -157,7 +195,7 @@ def normalize(request: dict[str, Any], raw: Path) -> list[Record]:
 
 
 def coverage(request: dict[str, Any], raw: Path) -> dict[str, dict[str, Any]]:
-    """A truncated window still meets the rule; its daily counts are reported."""
+    """News is optional: truncated and unreachable windows still meet the rule."""
     return {
         item["date"]: {SOURCE: _window(request, raw, item)[1]}
         for item in request["candidates"]
@@ -188,9 +226,13 @@ def serve(copy: FrozenCopy, query: str, start_date: str, end_date: str) -> str:
         return copy.miss(TOOL, arguments, window.miss_reason)
     if window.miss_reason:
         copy.miss(TOOL, arguments, window.miss_reason)
+    notes = list(window.notes)
+    if not copy.coverage()[SOURCE]["reachable"]:
+        copy.miss(TOOL, arguments, "news_unreachable")
+        notes.append("Note: part of the GDELT news before this date was not captured.")
     words = terms(query)
     if not words:
-        return copy.miss(TOOL, arguments, "no_usable_terms", window.notes)
+        return copy.miss(TOOL, arguments, "no_usable_terms", notes)
     bonus = int(bool(words & terms(TICKER_QUERIES.get(copy.binding.ticker, ""))))
     scored = []
     for record in copy.window(SOURCE, window):
@@ -199,7 +241,7 @@ def serve(copy: FrozenCopy, query: str, start_date: str, end_date: str) -> str:
         if score:
             scored.append((score, record))
     if not scored:
-        return copy.miss(TOOL, arguments, "no_term_overlap", window.notes)
+        return copy.miss(TOOL, arguments, "no_term_overlap", notes)
     scored.sort(key=lambda item: item[1].id)
     scored.sort(key=lambda item: (item[0], item[1].public_at), reverse=True)
     entries = [
@@ -209,4 +251,4 @@ def serve(copy: FrozenCopy, query: str, start_date: str, end_date: str) -> str:
         for _, record in scored[:TOOL_MAX_RESULTS]
     ]
     heading = f"## {query} GDELT News, from {window.start} to {window.end}:"
-    return "\n".join([*window.notes, heading, *entries])
+    return "\n".join([*notes, heading, *entries])

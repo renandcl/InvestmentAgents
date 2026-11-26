@@ -1,13 +1,19 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yfinance as yf
 
 from runtime.providers.capture import read_slice, slice_finished, write_slice
-from runtime.providers.timecut import Record, admit, clamp, public_at_from_date
+from runtime.providers.timecut import (
+    NEW_YORK,
+    Record,
+    admit,
+    clamp,
+    public_at_from_date,
+)
 
 if TYPE_CHECKING:
     from runtime.providers.dataset import FrozenCopy
@@ -15,6 +21,7 @@ if TYPE_CHECKING:
 TOOL = "get_yfin_market_data"
 HISTORY_SLICE = "history"
 PRICE_COLUMNS = ("Open", "High", "Low", "Close", "Volume")
+LOOKBACK_YEARS = 2
 
 
 def fetch(request: dict[str, Any], output: Path) -> None:
@@ -43,8 +50,38 @@ def normalize(request: dict[str, Any], raw: Path) -> list[Record]:
     return records
 
 
+def weekly(bars: list[Record]) -> list[tuple[str, dict[str, float]]]:
+    """Aggregate sorted daily bars into Monday-to-Friday weeks labeled by their last day."""
+    weeks: dict[tuple[int, int], list[Record]] = {}
+    for bar in bars:
+        weeks.setdefault(date.fromisoformat(bar.id).isocalendar()[:2], []).append(bar)
+    return [
+        (
+            days[-1].id,
+            {
+                "Open": days[0].payload["Open"],
+                "High": max(day.payload["High"] for day in days),
+                "Low": min(day.payload["Low"] for day in days),
+                "Close": days[-1].payload["Close"],
+                "Volume": sum(day.payload["Volume"] for day in days),
+            },
+        )
+        for days in weeks.values()
+    ]
+
+
+def lookback_days(cutoff: datetime) -> int:
+    """Days back to the same calendar date two years before the cutoff."""
+    day = cutoff.astimezone(NEW_YORK).date()
+    try:
+        earlier = day.replace(year=day.year - LOOKBACK_YEARS)
+    except ValueError:
+        earlier = day.replace(year=day.year - LOOKBACK_YEARS, day=28)
+    return (day - earlier).days
+
+
 def serve(copy: FrozenCopy, symbol: str, start_date: str, end_date: str) -> str:
-    """Return the copy's daily bars for inclusive New York dates, rounded to cents."""
+    """Return the copy's weekly bars for inclusive New York dates, rounded to cents."""
     arguments = {"symbol": symbol, "start_date": start_date, "end_date": end_date}
     if not copy.owns(symbol):
         return copy.miss(TOOL, arguments, "other_ticker")
@@ -52,29 +89,34 @@ def serve(copy: FrozenCopy, symbol: str, start_date: str, end_date: str) -> str:
         date.fromisoformat(start_date),
         date.fromisoformat(end_date),
         copy.binding.cutoff,
-        None,
+        lookback_days(copy.binding.cutoff),
     )
-    if window.miss_reason:
+    if window.miss_reason in ("invalid_window", "after_cutoff"):
         return copy.miss(TOOL, arguments, window.miss_reason)
-    bars = [
-        record
-        for record in copy.records("prices")
-        if window.start <= date.fromisoformat(record.id) <= window.end
-        and admit(record.public_at, window.window_end)
-    ]
+    if window.miss_reason:
+        copy.miss(TOOL, arguments, window.miss_reason)
+    bars = sorted(
+        (
+            record
+            for record in copy.records("prices")
+            if window.start <= date.fromisoformat(record.id) <= window.end
+            and admit(record.public_at, window.window_end)
+        ),
+        key=lambda record: record.id,
+    )
     if not bars:
         return copy.miss(TOOL, arguments, "no_records", window.notes)
     ticker = copy.binding.ticker
     lines = [
         *window.notes,
-        f"## YFinance OHLCV for {ticker} from {window.start} to {window.end}\n",
-        "| Date | " + " | ".join(PRICE_COLUMNS) + " |",
+        f"## Weekly YFinance OHLCV for {ticker} from {window.start} to {window.end}\n",
+        "| Week ending | " + " | ".join(PRICE_COLUMNS) + " |",
         "|" + " --- |" * (len(PRICE_COLUMNS) + 1),
     ]
-    for bar in sorted(bars, key=lambda record: record.id):
+    for label, bar in weekly(bars):
         values = [
-            str(round(bar.payload[c], 2) if c != "Volume" else int(bar.payload[c]))
+            str(round(bar[c], 2) if c != "Volume" else int(bar[c]))
             for c in PRICE_COLUMNS
         ]
-        lines.append(f"| {bar.id} | " + " | ".join(values) + " |")
+        lines.append(f"| {label} | " + " | ".join(values) + " |")
     return "\n".join(lines) + "\n"

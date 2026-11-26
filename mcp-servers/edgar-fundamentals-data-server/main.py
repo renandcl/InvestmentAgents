@@ -11,9 +11,13 @@ provider_context("edgar-fundamentals-data-server")
 
 from mcp.server.fastmcp import FastMCP
 
-from models import EdgarFinancialsParameters
+from models import (
+    CompanyFilingsParameters,
+    EdgarFinancialsParameters,
+    InsiderTransactionsParameters,
+)
 from runtime.providers.dataset import FrozenCopy
-from services import serve
+from services import serve, serve_events, serve_transactions
 
 mcp = FastMCP("edgar-financial-data")
 copy = FrozenCopy.for_provider("edgar-fundamentals-data-server")
@@ -79,6 +83,46 @@ async def get_edgar_income_statement(ticker: str, freq: str, curr_date: str) -> 
     return statement(
         "get_edgar_income_statement", "edgar_income", ticker, freq, curr_date
     )
+
+
+@mcp.tool()
+async def get_insider_transactions(ticker: str, curr_date: str) -> str:
+    """
+    Retrieve insider transactions from the Form 4 filings a company's insiders filed
+    with the SEC in the 30 days through curr_date
+
+    Args:
+        ticker: ticker symbol
+        curr_date: last acceptance date to include (yyyy-mm-dd)
+
+    Returns:
+        str: each filing's transaction lines with their codes explained and footnotes
+    """
+    try:
+        params = InsiderTransactionsParameters(ticker=ticker, curr_date=curr_date)
+        return serve_transactions(copy, params.ticker, params.curr_date)
+    except Exception as e:
+        return f"Error: {str(e)}"
+
+
+@mcp.tool()
+async def get_company_filings(ticker: str, end_date: str) -> str:
+    """
+    Retrieve the company's own 8-K filings, such as earnings releases and leadership
+    changes, accepted by the SEC in the 30 days through end_date
+
+    Args:
+        ticker: ticker symbol
+        end_date: last acceptance date to include (yyyy-mm-dd)
+
+    Returns:
+        str: at most three filings, newest first, with their items and text
+    """
+    try:
+        params = CompanyFilingsParameters(ticker=ticker, end_date=end_date)
+        return serve_events(copy, params.ticker, params.end_date)
+    except Exception as e:
+        return f"Error: {str(e)}"
 
 
 if __name__ == "__main__":

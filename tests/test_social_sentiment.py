@@ -62,7 +62,7 @@ class SocialSentimentTests(unittest.TestCase):
 
     def test_news_and_sentiment_have_disjoint_providers_and_tools(self):
         sentiment = SimpleNamespace(tool_name="get_reddit_sentiment")
-        other = SimpleNamespace(tool_name="get_finnhub_news")
+        other = SimpleNamespace(tool_name="get_gdelt_news")
         client = Mock()
         client.list_tools_sync.return_value = [sentiment, other]
         news = news_module.NewsAnalyst.__new__(news_module.NewsAnalyst)
@@ -75,7 +75,7 @@ class SocialSentimentTests(unittest.TestCase):
         self.assertEqual(
             [(call.args[1], call.kwargs) for call in start.call_args_list],
             [
-                ("finnhub-news-data-server", {"env_file": False}),
+                ("edgar-fundamentals-data-server", {"env_file": False}),
                 ("gdelt-news-data-server", {"env_file": False}),
             ],
         )

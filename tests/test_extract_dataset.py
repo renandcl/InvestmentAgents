@@ -8,13 +8,13 @@ from http.client import IncompleteRead
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from unittest.mock import patch
-from urllib.error import URLError
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
 
 import pandas as pd
 
 from runtime.core.errors import InvalidRunConfig
-from runtime.providers.capture import window_coverage, write_slice
+from runtime.providers.capture import write_slice
 from runtime.providers.timecut import format_instant
 from runtime.store.artifacts import hash_file
 from utils.extract_dataset import (
@@ -114,15 +114,8 @@ class ExtractDatasetTests(unittest.TestCase):
                 sys.executable,
                 "-B",
                 str(sources),
-                "edgar_balance,edgar_cashflow,edgar_income",
+                "edgar_balance,edgar_cashflow,edgar_income,form4_transactions,form8k_events",
             ],
-            "finnhub_fundamentals": [
-                sys.executable,
-                "-B",
-                str(sources),
-                "insider_transactions,insider_sentiment",
-            ],
-            "finnhub_news": [sys.executable, "-B", str(sources), "finnhub_news"],
             "gdelt": [sys.executable, "-B", str(sources), "gdelt_news"],
             "reddit": [sys.executable, "-B", str(sources), "reddit_posts"],
         }
@@ -175,6 +168,9 @@ class ExtractDatasetTests(unittest.TestCase):
         copy = self.root / "datasets/study/copies" / copy_key("AAPL", day["date"])
         prices = json.loads((copy / "prices.json").read_text(encoding="utf-8"))
         self.assertEqual(prices["records"][-1]["id"], "2025-12-11")
+        coverage = json.loads((copy / "coverage.json").read_text(encoding="utf-8"))
+        removed = {"insider_transactions", "insider_sentiment", "finnhub_news"}
+        self.assertFalse(removed & set(coverage))
         self.assertEqual(day["date"], "2025-12-12")
         self.assertEqual(day["exit"], "2025-12-19")
 
@@ -254,13 +250,13 @@ class ExtractDatasetTests(unittest.TestCase):
 
     def test_only_fetch_receives_vendor_keys(self) -> None:
         keys = {
-            "FINNHUB_API_KEY": "fixture",  # pragma: allowlist secret
+            "SEC_USER_AGENT": "fixture",
             "REDDIT_CLIENT_ID": "fixture",
         }
         with patch.dict(os.environ, keys):
-            self.assertIn("FINNHUB_API_KEY", child_environment("fetch"))
+            self.assertIn("SEC_USER_AGENT", child_environment("fetch"))
             offline = child_environment("normalize")
-        self.assertNotIn("FINNHUB_API_KEY", offline)
+        self.assertNotIn("SEC_USER_AGENT", offline)
         self.assertNotIn("REDDIT_CLIENT_ID", offline)
 
     def test_provider_gap_excludes_date_from_shared_calendar(self) -> None:
@@ -284,8 +280,83 @@ class ExtractDatasetTests(unittest.TestCase):
         self.assertFalse((output / "history.done").exists())
 
 
-EDGAR_PATH = "mcp-servers/edgar-fundamentals-data-server/services/edgar_service.py"
-FUNDAMENTALS = "mcp-servers/finnhub-fundamentals-data-server/services"
+FORM4 = """<ownershipDocument>
+<issuer><issuerCik>0000320193</issuerCik></issuer>
+<reportingOwner>
+<reportingOwnerId><rptOwnerName>KONDO CHRIS</rptOwnerName></reportingOwnerId>
+<reportingOwnerRelationship><officerTitle>Principal Accounting Officer</officerTitle>
+</reportingOwnerRelationship>
+</reportingOwner>
+<nonDerivativeTable>
+<nonDerivativeTransaction>
+<securityTitle><value>Common Stock</value></securityTitle>
+<transactionDate><value>2026-01-06</value></transactionDate>
+<transactionCoding><transactionCode>M</transactionCode></transactionCoding>
+<transactionAmounts><transactionShares><value>7371</value></transactionShares>
+<transactionAcquiredDisposedCode><value>A</value></transactionAcquiredDisposedCode>
+</transactionAmounts>
+<postTransactionAmounts><sharesOwnedFollowingTransaction><value>22469</value>
+</sharesOwnedFollowingTransaction></postTransactionAmounts>
+</nonDerivativeTransaction>
+<nonDerivativeTransaction>
+<securityTitle><value>Common Stock</value></securityTitle>
+<transactionDate><value>2026-01-06</value></transactionDate>
+<transactionCoding><transactionCode>F</transactionCode><footnoteId id="F2"/>
+</transactionCoding>
+<transactionAmounts><transactionShares><value>3619</value></transactionShares>
+<transactionPricePerShare><value>249.34</value></transactionPricePerShare>
+<transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode>
+</transactionAmounts>
+<postTransactionAmounts><sharesOwnedFollowingTransaction><value>18850</value>
+</sharesOwnedFollowingTransaction></postTransactionAmounts>
+</nonDerivativeTransaction>
+</nonDerivativeTable>
+<derivativeTable>
+<derivativeTransaction>
+<securityTitle><value>Restricted Stock Unit</value><footnoteId id="F1"/></securityTitle>
+<transactionDate><value>2026-01-06</value></transactionDate>
+<transactionCoding><transactionCode>M</transactionCode></transactionCoding>
+<transactionAmounts><transactionShares><value>1914</value></transactionShares>
+<transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode>
+</transactionAmounts>
+</derivativeTransaction>
+</derivativeTable>
+<footnotes>
+<footnote id="F1">Each restricted stock unit is one share of common stock.</footnote>
+<footnote id="F2">Shares withheld for taxes. No shares were sold.</footnote>
+</footnotes>
+</ownershipDocument>"""
+FILING = {
+    "accessionNumber": "0001631982-26-000009",
+    "form": "4",
+    "acceptanceDateTime": "2026-01-08T22:30:16.000Z",
+    "primaryDocument": "xslF345X05/form4.xml",
+    "items": "",
+}
+OLD_FILING = {
+    **FILING,
+    "accessionNumber": "old",
+    "acceptanceDateTime": "2025-11-01T22:30:16.000Z",
+}
+
+
+def edgar_service(name: str) -> Any:
+    """Load the EDGAR services package, whose modules share `sec.py`."""
+    directory = Path("mcp-servers/edgar-fundamentals-data-server/services")
+    spec = importlib.util.spec_from_file_location(
+        "edgar_capture_services",
+        directory / "__init__.py",
+        submodule_search_locations=[str(directory)],
+    )
+    package = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = package
+    spec.loader.exec_module(package)
+    return sys.modules[f"{spec.name}.{name}"]
+
+
+def submissions(*filings: dict[str, str]) -> dict[str, Any]:
+    recent = {key: [filing[key] for filing in filings] for key in FILING}
+    return {"filings": {"recent": recent}}
 
 
 def fact(accn: str, filed: str, end: str, val: int, start: str = "") -> dict:
@@ -301,7 +372,7 @@ class FundamentalsCaptureTests(unittest.TestCase):
         self.raw = Path(folder.name)
 
     def test_edgar_statements_use_each_filings_own_period(self) -> None:
-        service = load_service("edgar_capture_service", EDGAR_PATH)
+        service = edgar_service("edgar_service")
         units = {
             "NetIncomeLoss": [
                 fact("q2", "2026-04-30", "2026-03-28", 10, "2025-12-28"),
@@ -340,61 +411,133 @@ class FundamentalsCaptureTests(unittest.TestCase):
         self.assertTrue(entries["2026-08-28"]["edgar_income"]["coverage_rule_met"])
         self.assertFalse(entries["2026-09-04"]["edgar_income"]["coverage_rule_met"])
 
-    def test_insider_transactions_split_saturated_pages(self) -> None:
-        service = load_service(
-            "insider_transactions_capture",
-            f"{FUNDAMENTALS}/insider_transactions_service.py",
+    def test_form4_lines_keep_their_footnotes_and_need_the_index(self) -> None:
+        service = edgar_service("filings_service")
+        write_slice(self.raw, "cik", {"cik": 320193})
+        write_slice(self.raw, "submissions", submissions(FILING))
+        write_slice(self.raw, f"form4-{FILING['accessionNumber']}", {"xml": FORM4})
+        records = service.normalize({}, self.raw)
+        self.assertEqual(
+            [(r.payload["Code"], r.payload["Derivative"]) for r in records],
+            [("M", False), ("F", False), ("M", True)],
         )
-        rows = [
-            {"id": str(n), "name": "A", "filingDate": "2026-01-05"} for n in range(3)
+        self.assertEqual(
+            records[1].payload["Footnotes"],
+            ["Shares withheld for taxes. No shares were sold."],
+        )
+        self.assertEqual(format_instant(records[0].public_at), "2026-01-08T22:30:16Z")
+        request = {"candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")]}
+        entry = service.coverage(request, self.raw)["2026-01-09"]["form4_transactions"]
+        self.assertEqual((entry["records"], entry["required_start"]), (3, "2025-12-10"))
+        missing = service.coverage(request, self.raw / "missing")["2026-01-09"]
+        self.assertFalse(missing["form4_transactions"]["coverage_rule_met"])
+
+    def test_form4_keeps_only_the_issuer_older_pages_and_fails_on_gaps(self) -> None:
+        service = edgar_service("filings_service")
+        other = {**FILING, "accessionNumber": "other-issuer"}
+        paged = {**FILING, "accessionNumber": "paged"}
+        index = submissions(FILING, other)
+        page = "CIK0000320193-submissions-001.json"
+        index["filings"]["files"] = [
+            {"name": page, "filingFrom": "2025-01-01", "filingTo": "2025-12-31"}
         ]
-        late = {"id": "9", "transactionDate": "2025-10-01", "filingDate": "2026-01-20"}
+        write_slice(self.raw, "cik", {"cik": 320193})
+        write_slice(self.raw, "submissions", index)
+        request = {"candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")]}
+        self.assertEqual(service.sec.pages(self.raw, request["candidates"]), [page])
+        self.assertEqual(service.sec.pages(self.raw, []), [])
+        later = candidate("2026-02-13", "2026-02-13T05:00:00Z")
+        both = {"candidates": [*request["candidates"], later]}
+        entries = service.sec.coverage(both, self.raw, "form4_transactions", [])
+        self.assertEqual(
+            [entries[d]["form4_transactions"]["reachable"] for d in sorted(entries)],
+            [False, True],
+        )
+        write_slice(self.raw, page, submissions(paged)["filings"]["recent"])
+        self.assertTrue(service.sec.indexed(self.raw, request["candidates"]))
+        foreign = FORM4.replace("0000320193", "0001874178")
+        write_slice(self.raw, f"form4-{FILING['accessionNumber']}", {"xml": FORM4})
+        write_slice(self.raw, "form4-other-issuer", {"xml": foreign})
+        with self.assertRaisesRegex(ValueError, "form4-paged was not captured"):
+            service.normalize(request, self.raw)
+        write_slice(self.raw, "form4-paged", {"xml": FORM4})
+        accessions = {
+            r.payload["Accession"] for r in service.normalize(request, self.raw)
+        }
+        self.assertEqual(accessions, {FILING["accessionNumber"], "paged"})
 
-        def transactions(ticker: str, start: str, end: str) -> dict:
-            found = [r for r in [*rows, late] if start <= r["filingDate"] <= end]
-            return {"data": found}
-
+    def test_filing_requests_send_the_contact_and_pause(self) -> None:
+        service = edgar_service("filings_service")
+        write_slice(self.raw, "cik", {"cik": 320193})
+        response = Mock(text=FORM4)
+        response.json.return_value = submissions(FILING, OLD_FILING)
         request = {
             "ticker": "AAPL",
-            "candidates": [candidate("2026-01-23", "2026-01-23T05:00:00Z")],
+            "candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")],
         }
-        key = {"FINNHUB_API_KEY": "fixture"}  # pragma: allowlist secret
         with (
-            patch.dict(os.environ, key),
-            patch.object(service, "INSIDER_PAGE_MAX", 2),
-            patch.object(service.finnhub, "Client") as client,
+            patch.dict(os.environ, {"SEC_USER_AGENT": "Study contact"}),
+            patch.object(service.sec.requests, "get", return_value=response) as get,
+            patch.object(service.sec.time, "sleep") as sleep,
         ):
-            client.return_value.stock_insider_transactions.side_effect = transactions
             service.fetch(request, self.raw)
-            entry = service.coverage(request, self.raw)["2026-01-23"]
-        self.assertTrue(entry["truncated"])
-        self.assertFalse(entry["coverage_rule_met"])
-        old_page = {
-            "start": "2025-11-24",
-            "end": "2025-11-24",
-            "saturated": True,
-            "rows": [],
-        }
-        late_lag = window_coverage(
-            [], [old_page], request["candidates"][0], 30, 2, 0, 30
-        )
-        self.assertFalse(late_lag["coverage_rule_met"])
-        filed = {r.id.split("|")[0]: r for r in service.normalize(request, self.raw)}
-        self.assertEqual(format_instant(filed["9"].public_at), "2026-01-21T04:59:59Z")
+            service.fetch(request, self.raw)
+        self.assertEqual(get.call_count, 2)
+        for call in get.call_args_list:
+            self.assertEqual(call.kwargs["headers"], {"User-Agent": "Study contact"})
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [0.12, 0.12])
 
-    def test_insider_sentiment_is_public_on_third_weekday(self) -> None:
-        service = load_service(
-            "insider_sentiment_capture",
-            f"{FUNDAMENTALS}/insider_sentiment_service.py",
+    def test_8k_exhibits_are_found_by_index_type(self) -> None:
+        events = edgar_service("events_service")
+        filing = {
+            **FILING,
+            "form": "8-K",
+            "primaryDocument": "nvda-8k.htm",
+            "items": "2.02,9.01",
+        }
+        write_slice(self.raw, "cik", {"cik": 1045810})
+        write_slice(self.raw, "submissions", submissions(filing))
+        pages = {
+            "index.htm": '<td><a href="/a/q3fy26pr.htm">q3fy26pr.htm</a></td>'
+            "<td>EX-99.1</td>"
+            '<td><a href="/a/letter.txt">letter.txt</a></td><td>EX-99.2</td>'
+            '<td><a href="/a/logo.jpg">logo.jpg</a></td><td>GRAPHIC</td>',
+            "nvda-8k.htm": "<ix:header>hidden facts</ix:header><p>FORM 8-K</p>"
+            "<p>Item 2.02</p>",
+            "q3fy26pr.htm": "<p>Record revenue</p>",
+            "letter.txt": "CFO letter: revenue growth < 5%\nmargin > 10%",
+        }
+
+        def respond(url: str, **kwargs: Any) -> Mock:
+            return Mock(text=next(v for k, v in pages.items() if url.endswith(k)))
+
+        request = {
+            "ticker": "NVDA",
+            "candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")],
+        }
+        with (
+            patch.dict(os.environ, {"SEC_USER_AGENT": "Study contact"}),
+            patch.object(events.sec.requests, "get", side_effect=respond),
+            patch.object(events.sec.time, "sleep"),
+        ):
+            events.fetch(request, self.raw)
+        [record] = events.normalize(request, self.raw)
+        self.assertEqual(
+            record.payload["Items"],
+            [
+                "2.02 Results of Operations and Financial Condition",
+                "9.01 Financial Statements and Exhibits",
+            ],
         )
-        write_slice(self.raw, "insider_sentiment", [{"year": 2025, "month": 12}])
-        (record,) = service.normalize({}, self.raw)
-        self.assertEqual(record.id, "2025-12")
-        self.assertEqual(format_instant(record.public_at), "2026-01-06T04:59:59Z")
+        self.assertIn("Record revenue", record.payload["Text"])
+        self.assertIn("revenue growth < 5% margin > 10%", record.payload["Text"])
+        gap = self.raw / "gap"
+        write_slice(gap, "submissions", submissions(filing))
+        with self.assertRaisesRegex(ValueError, "was not captured"):
+            events.normalize(request, gap)
 
 
 GDELT_PATH = "mcp-servers/gdelt-news-data-server/services/gdelt_news_service.py"
-NEWS_PATH = "mcp-servers/finnhub-news-data-server/services/finnhub_news_service.py"
 
 
 class NewsCaptureTests(unittest.TestCase):
@@ -406,25 +549,6 @@ class NewsCaptureTests(unittest.TestCase):
             "ticker": "AAPL",
             "candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")],
         }
-
-    def test_finnhub_news_is_public_at_its_epoch(self) -> None:
-        service = load_service("finnhub_news_capture", NEWS_PATH)
-        rows = [{"id": 7, "datetime": 1767934800}, {"id": 8, "datetime": None}]
-        write_slice(
-            self.raw,
-            "finnhub_news-2026-01-02-2026-01-08",
-            {
-                "start": "2026-01-02",
-                "end": "2026-01-08",
-                "saturated": False,
-                "rows": rows,
-            },
-        )
-        (record,) = service.normalize(self.request, self.raw)
-        self.assertEqual(format_instant(record.public_at), "2026-01-09T05:00:00Z")
-        entry = service.coverage(self.request, self.raw)["2026-01-09"]["finnhub_news"]
-        self.assertEqual((entry["records"], entry["dropped_rows"]), (1, 1))
-        self.assertTrue(entry["coverage_rule_met"])
 
     def test_gdelt_cuts_late_articles_and_keeps_truncated_window(self) -> None:
         service = load_service("gdelt_capture", GDELT_PATH)
@@ -447,13 +571,27 @@ class NewsCaptureTests(unittest.TestCase):
             patch.object(
                 service,
                 "urlopen",
-                side_effect=[URLError("refused"), *[IncompleteRead(b"")] * 4] * 2,
+                side_effect=[URLError("refused"), *[IncompleteRead(b"")] * 2] * 2,
             ),
         ):
             service.fetch(self.request, self.raw)
         entry = service.coverage(self.request, self.raw)["2026-01-09"]["gdelt_news"]
         self.assertFalse(entry["reachable"])
-        self.assertFalse(entry["coverage_rule_met"])
+        self.assertTrue(entry["coverage_rule_met"])
+
+    def test_gdelt_throttle_stops_requests_until_the_cooldown_ends(self) -> None:
+        service = load_service("gdelt_throttle_capture", GDELT_PATH)
+        refused = HTTPError("url", 429, "Too Many Requests", {}, None)
+        with (
+            patch.object(service.time, "sleep"),
+            patch.object(service, "urlopen", side_effect=[refused]) as urlopen,
+        ):
+            service.fetch(self.request, self.raw)
+            service.fetch(self.request, self.raw)
+        self.assertEqual(urlopen.call_count, 1)
+        self.assertTrue((self.raw.parent / service.THROTTLE_MARKER).exists())
+        entry = service.coverage(self.request, self.raw)["2026-01-09"]["gdelt_news"]
+        self.assertFalse(entry["reachable"])
 
 
 REDDIT_PATH = "mcp-servers/reddit-news-data-server/services/reddit_news_service.py"

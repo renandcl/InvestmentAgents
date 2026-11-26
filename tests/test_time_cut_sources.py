@@ -4,6 +4,7 @@ import importlib.util
 import json
 import sys
 import unittest
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -91,54 +92,15 @@ def statement_records(source):
     ]
 
 
-def insider_records():
-    return {
-        "insider_transactions": [
-            record(
-                "insider_transactions",
-                f"t{i}",
-                filed,
-                {"filingDate": filed, "name": name},
-            )
-            for i, (filed, name) in enumerate(
-                (
-                    ("2025-12-01", "outside window"),
-                    ("2025-12-09", "day 31"),
-                    ("2025-12-10", "first day"),
-                    (LAST, "kept"),
-                    (DAY, LATE),
-                )
-            )
-        ],
-        "insider_sentiment": [
-            record(
-                "insider_sentiment",
-                month,
-                public,
-                {
-                    "year": int(month[:4]),
-                    "month": int(month[5:]),
-                    "change": 1,
-                    "mspr": mspr,
-                },
-            )
-            for month, public, mspr in (
-                ("2025-11", "2025-12-03", "older"),
-                ("2025-12", "2026-01-06", "kept"),
-                ("2026-01", DAY, LATE),
-            )
-        ],
-    }
-
-
 CUTOFF = "2026-01-09T05:00:00Z"
 AFTER = "2026-01-09T05:00:01Z"
 COVERAGE = {
+    "gdelt_news": {"reachable": True},
     "reddit_posts": {
         "subreddits": {
             name: {"reached": True, "truncated": False} for name in SUBREDDITS
         }
-    }
+    },
 }
 
 
@@ -153,16 +115,6 @@ def stamped(source, identifier, instant, payload):
 
 def news_records():
     """Timestamped records: one inside the window, one exactly at the cutoff, one after."""
-    finnhub = [
-        stamped("finnhub_news", name, instant, {"headline": name, "url": name})
-        for name, instant in (
-            ("outside lookback", "2025-12-20T15:00:00Z"),
-            ("kept headline", "2026-01-06T15:00:00Z"),
-            ("next-day midnight", "2026-01-07T05:00:00Z"),
-            ("at-cutoff headline", CUTOFF),
-            (LATE, AFTER),
-        )
-    ]
     gdelt = [
         stamped(
             "gdelt_news",
@@ -199,12 +151,62 @@ def news_records():
             },
         )
         for post_id, title, instant in (
+            ("p0", "next-day midnight post", "2026-01-07T05:00:00Z"),
             ("p1", "kept post", "2026-01-07T15:00:00Z"),
             ("p2", "at-cutoff post", CUTOFF),
             ("p3", LATE, AFTER),
         )
     ]
-    return {"finnhub_news": finnhub, "gdelt_news": gdelt, "reddit_posts": reddit}
+    form4 = [
+        stamped(
+            "form4_transactions",
+            f"a{number}|0",
+            instant,
+            {
+                "Accession": f"a{number}",
+                "Form": "4",
+                "Owner": owner,
+                "Title": "CFO",
+                "Security": "Common Stock",
+                "Derivative": False,
+                "Date": "2026-01-05",
+                "Code": code,
+                "Shares": 100.0,
+                "Price": 10.0,
+                "Acquired or Disposed": "D",
+                "Held After": 900.0,
+                "Footnotes": footnotes,
+            },
+        )
+        for number, (owner, code, footnotes, instant) in enumerate(
+            (
+                ("outside window", "S", [], "2025-12-09T15:00:00Z"),
+                ("kept seller", "S", [], "2026-01-06T15:00:00Z"),
+                ("kept vesting", "M", [], "2026-01-07T15:00:00Z"),
+                ("at-cutoff withholding", "F", ["No shares were sold."], CUTOFF),
+                (LATE, "S", [], AFTER),
+            )
+        )
+    ]
+    events = [
+        stamped(
+            "form8k_events",
+            name,
+            instant,
+            {"Accession": name, "Items": ["2.02 Results of Operations"], "Text": text},
+        )
+        for name, text, instant in (
+            ("kept release", "kept release", "2026-01-06T21:00:00Z"),
+            ("at-cutoff release", "at-cutoff release " + "x" * 7000, CUTOFF),
+            (LATE, LATE, AFTER),
+        )
+    ]
+    return {
+        "gdelt_news": gdelt,
+        "reddit_posts": reddit,
+        "form4_transactions": form4,
+        "form8k_events": events,
+    }
 
 
 class TimeCutSourceTests(unittest.TestCase):
@@ -212,7 +214,7 @@ class TimeCutSourceTests(unittest.TestCase):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
-        sources = {"prices": price_records(), **insider_records(), **news_records()}
+        sources = {"prices": price_records(), **news_records()}
         for source in ("edgar_balance", "edgar_cashflow", "edgar_income"):
             sources[source] = statement_records(source)
         files = [
@@ -234,7 +236,6 @@ class TimeCutSourceTests(unittest.TestCase):
         vendors = [
             patch("yfinance.Ticker"),
             patch("yfinance.download"),
-            patch("finnhub.Client"),
             patch("requests.get"),
         ]
         for vendor in vendors:
@@ -250,7 +251,6 @@ class TimeCutSourceTests(unittest.TestCase):
         market = load_service("yfin-market-data-server").serve
         indicators = load_service("stockstats-market-data-server").serve
         edgar = load_service("edgar-fundamentals-data-server").serve
-        insiders = load_service("finnhub-fundamentals-data-server")
         note = CLAMP_NOTE.format(day=LAST)
         statement_rows = [
             row
@@ -290,29 +290,51 @@ class TimeCutSourceTests(unittest.TestCase):
                 ),
             )
         ]
-        news = load_service("finnhub-news-data-server").serve
         gdelt = load_service("gdelt-news-data-server").serve
         reddit = load_service("reddit-news-data-server").serve
+        transactions = load_service("edgar-fundamentals-data-server").serve_transactions
+        events = load_service("edgar-fundamentals-data-server").serve_events
         rows = statement_rows + [
             (
-                "finnhub news later",
-                news,
-                ("AAPL", "2026-01-05", "2030-01-01"),
+                "8-K later",
+                events,
+                ("AAPL", "2030-01-01"),
                 None,
-                "at-cutoff headline",
+                "at-cutoff release",
             ),
             (
-                "finnhub news other ticker",
-                news,
-                ("MSFT", "2026-01-05", LAST),
+                "8-K other ticker",
+                events,
+                ("MSFT", LAST),
                 "other_ticker",
                 None,
             ),
             (
-                "finnhub news after cutoff",
-                news,
-                ("AAPL", DAY, "2030-01-01"),
-                "after_cutoff",
+                "8-K no records",
+                events,
+                ("AAPL", "2025-06-01"),
+                "no_records",
+                None,
+            ),
+            (
+                "form4 on D",
+                transactions,
+                ("AAPL", DAY),
+                None,
+                "at-cutoff withholding",
+            ),
+            (
+                "form4 other ticker",
+                transactions,
+                ("MSFT", DAY),
+                "other_ticker",
+                None,
+            ),
+            (
+                "form4 no records",
+                transactions,
+                ("AAPL", "2025-06-01"),
+                "no_records",
                 None,
             ),
             (
@@ -355,55 +377,6 @@ class TimeCutSourceTests(unittest.TestCase):
                 reddit,
                 ("MSFT", "2026-01-05", LAST),
                 "other_ticker",
-                None,
-            ),
-            (
-                "transactions on D",
-                insiders.serve_transactions,
-                ("AAPL", DAY),
-                None,
-                "Insider: kept",
-            ),
-            (
-                "transactions other ticker",
-                insiders.serve_transactions,
-                ("MSFT", DAY),
-                "other_ticker",
-                None,
-            ),
-            (
-                "transactions no records",
-                insiders.serve_transactions,
-                ("AAPL", "2025-06-01"),
-                "no_records",
-                None,
-            ),
-            (
-                "sentiment on D",
-                insiders.serve_sentiment,
-                ("AAPL", DAY),
-                None,
-                "Ratio: kept",
-            ),
-            (
-                "sentiment later",
-                insiders.serve_sentiment,
-                ("AAPL", "2030-01-01"),
-                None,
-                "Ratio: kept",
-            ),
-            (
-                "sentiment other ticker",
-                insiders.serve_sentiment,
-                ("MSFT", DAY),
-                "other_ticker",
-                None,
-            ),
-            (
-                "sentiment no records",
-                insiders.serve_sentiment,
-                ("AAPL", "2025-06-01"),
-                "no_records",
                 None,
             ),
             (
@@ -482,7 +455,6 @@ class TimeCutSourceTests(unittest.TestCase):
     def test_starts_before_the_lookback_are_noted_and_logged(self):
         note = LOOKBACK_NOTE.format(day="2026-01-02")
         for server, arguments in (
-            ("finnhub-news-data-server", ("AAPL", "2025-12-01", LAST)),
             ("gdelt-news-data-server", ("Apple earnings", "2025-12-01", LAST)),
             ("reddit-news-data-server", ("AAPL", "2025-12-01", LAST)),
         ):
@@ -493,10 +465,11 @@ class TimeCutSourceTests(unittest.TestCase):
                 self.assertEqual(self.misses()[-1], "before_lookback")
 
     def test_earlier_end_dates_exclude_the_next_midnight(self):
-        news = load_service("finnhub-news-data-server").serve
-        text = news(self.copy, "AAPL", "2026-01-05", "2026-01-06")
-        self.assertIn("kept headline", text)
-        self.assertNotIn("next-day midnight", text)
+        reddit = load_service("reddit-news-data-server").serve
+        through_7th = reddit(self.copy, "AAPL", "2026-01-05", "2026-01-07")
+        self.assertIn("next-day midnight", through_7th)
+        through_6th = reddit(self.copy, "AAPL", "2026-01-05", "2026-01-06")
+        self.assertNotIn("next-day midnight", through_6th)
 
     def test_gdelt_ranks_by_term_overlap_and_ticker_pool(self):
         text = load_service("gdelt-news-data-server").serve(
@@ -512,34 +485,58 @@ class TimeCutSourceTests(unittest.TestCase):
             ],
         )
 
-    def test_insider_window_is_30_filing_dates_and_empty_replies_keep_notes(self):
-        insiders = load_service("finnhub-fundamentals-data-server")
-        text = insiders.serve_transactions(self.copy, "AAPL", DAY)
-        self.assertIn("filed from 2025-12-10 to 2026-01-08", text)
-        self.assertIn("Insider: first day", text)
-        self.assertNotIn("Insider: day 31", text)
-        earlier = insiders.serve_transactions(self.copy, "AAPL", "2026-01-01")
-        self.assertTrue(earlier.startswith(LOOKBACK_NOTE.format(day="2025-12-10")))
-        self.assertEqual(self.misses()[-1], "before_lookback")
-        edgar = load_service("edgar-fundamentals-data-server").serve
-        empty = edgar(
-            self.copy,
-            "get_edgar_income_statement",
-            "edgar_income",
-            "AAPL",
-            "annual",
-            DAY,
-        )
-        self.assertEqual(
-            empty, CLAMP_NOTE.format(day=LAST) + "\nNo data available (no_records)."
-        )
+    def test_gdelt_notes_and_logs_uncaptured_news(self):
+        gdelt = load_service("gdelt-news-data-server").serve
+        coverage = {"gdelt_news": {"reachable": False}}
+        with patch.object(FrozenCopy, "coverage", return_value=coverage):
+            text = gdelt(self.copy, "Apple earnings", "2026-01-05", LAST)
+        self.assertIn("not captured", text)
+        self.assertIn("### Apple earnings beat estimates", text)
+        self.assertEqual(self.misses(), ["news_unreachable"])
 
-    def test_market_table_rounds_and_indicators_use_unrounded_bars(self):
+    def test_form4_explains_codes_and_numbers_footnotes(self):
+        edgar = load_service("edgar-fundamentals-data-server")
+        text = edgar.serve_transactions(self.copy, "AAPL", LAST)
+        self.assertIn("F (shares withheld for tax or exercise price, not a sale)", text)
+        self.assertIn("S (open-market or private sale)", text)
+        self.assertIn("M (RSU vesting or option exercise, not a purchase)", text)
+        self.assertIn("[1] No shares were sold.", text)
+        self.assertIn("kept seller", text)
+        self.assertNotIn("outside window", text)
+        older = replace(self.copy, files=frozenset())
+        text = edgar.serve_transactions(older, "AAPL", LAST)
+        self.assertEqual(text, "No data available (source_missing).")
+        text = edgar.serve_events(older, "AAPL", LAST)
+        self.assertEqual(text, "No data available (source_missing).")
+
+    def test_8k_text_is_cut_with_a_note_and_item_titles(self):
+        edgar = load_service("edgar-fundamentals-data-server")
+        text = edgar.serve_events(self.copy, "AAPL", LAST)
+        self.assertIn("Items: 2.02 Results of Operations", text)
+        self.assertIn("Note: text cut at 6,000 of 7,018 characters.", text)
+        self.assertIn("kept release", text)
+
+    def test_market_table_is_weekly_and_indicators_use_unrounded_bars(self):
         market = load_service("yfin-market-data-server").serve
         indicators = load_service("stockstats-market-data-server").serve
         bars = [r for r in price_records() if r["id"] <= LAST]
-        close = round(bars[-1]["payload"]["Close"], 2)
-        self.assertIn(f"| {LAST} | {close} |", market(self.copy, "AAPL", LAST, LAST))
+        week = [r["payload"] for r in bars if r["id"] >= "2026-01-05"]
+        row = (
+            f"| {LAST} | {round(week[0]['Open'], 2)} | {round(week[-1]['High'], 2)} "
+            f"| {round(week[0]['Low'], 2)} | {round(week[-1]['Close'], 2)} "
+            f"| {sum(day['Volume'] for day in week)} |"
+        )
+        lines = market(self.copy, "AAPL", "2025-12-29", "2030-01-01").splitlines()
+        self.assertEqual(lines[-1], row)
+        self.assertTrue(lines[-2].startswith("| 2026-01-02 |"))
+        two_years = market(self.copy, "AAPL", "2024-01-09", LAST)
+        self.assertNotIn(LOOKBACK_NOTE.format(day="2024-01-09"), two_years)
+        self.assertEqual(self.misses(), [])
+        self.assertEqual(
+            market(self.copy, "AAPL", "2024-01-08", LAST).splitlines()[0],
+            LOOKBACK_NOTE.format(day="2024-01-09"),
+        )
+        self.assertEqual(self.misses(), ["before_lookback"])
         frame = pd.DataFrame(
             [
                 {"date": r["id"], **{k.lower(): v for k, v in r["payload"].items()}}

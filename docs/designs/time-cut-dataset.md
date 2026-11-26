@@ -3,6 +3,7 @@
 *   **Author:** Renan Lima
 *   **Status:** Approved
 *   **Date:** 2026-11-16 (revised 2026-11-18 after the Stage 5 review)
+*   **Amended by:** [spec 007](../../specs/007-remove-finnhub/spec.md) removes the Finnhub sources; its rows are gone from the tables below, and the narrative keeps them as history.
 
 --------------------------------------------------------------------------------
 
@@ -343,9 +344,8 @@ Every frozen record has the shape
 |---|---|---|
 | yfinance bars, stockstats | the bar's trading day (date-only rule) | full history |
 | SEC EDGAR statements | the filing's `filed` date (date-only rule) | all published statements |
-| Finnhub insider transactions | `filingDate` (date-only rule) | 30 days by `filingDate` |
-| Finnhub insider sentiment | third weekday (Monday to Friday) of the following month (date-only rule), to allow for late filings | latest admitted month with a row, at most three months old |
-| Finnhub company news | `datetime` epoch | 7 days |
+| SEC Form 4 lines ([spec 008](../../specs/008-edgar-filings/spec.md)) | the filing's `acceptanceDateTime` | 30 days |
+| SEC 8-K filings (spec 008) | the filing's `acceptanceDateTime` | 30 days |
 | GDELT articles | `seendate` (UTC, 15-minute steps) | 7 days |
 | Reddit posts | `created_utc` | 7 days |
 
@@ -387,6 +387,13 @@ DuckDuckGo's arguments (`query`, `start_date`, `end_date`).
     matches every article in the ticker pool. Results rank by matched words, then
     newest, then `id`.
 *   Output holds the headline, source domain, time and URL.
+*   GDELT asks for at most one request every 5 seconds, and blocks persist while a
+    client keeps retrying. Capture waits 6 seconds before each request. A 429, or a 200
+    without `articles`, writes a 30-minute `throttled-until` marker that stops every GDELT
+    request of the capture, leaving the slice for a resumed capture. Other errors retry
+    after 30 and 60 seconds.
+*   News is optional. An uncaptured window still meets its coverage rule and is
+    reported as unreachable; its tool replies add a note and record `news_unreachable`.
 
 #### Component 5: Frozen dataset reader (`runtime/providers/dataset.py`, new)
 
@@ -406,6 +413,8 @@ and removing a leading `$`. The returned text for a miss is "no data available",
 | `no_usable_terms` | The GDELT search terms have no usable word. | no data available |
 | `no_term_overlap` | The GDELT search terms match no headline. | no data available |
 | `invalid_window` | The requested start is after the requested end. | no data available |
+| `news_unreachable` | Part of the GDELT news for the date was not captured. | The articles the copy holds, with a note |
+| `source_missing` | The copy was built before the tool's source existed (spec 008). | no data available |
 
 #### Component 6: Extractor (`utils/extract_dataset.py`, new command)
 
@@ -445,9 +454,7 @@ cycle. `finance` is excluded from the Reddit count because it holds almost no ti
 |---|---|
 | Prices | Bars exist for the last trading day before D, for D and for the exit date. |
 | SEC EDGAR statements | The latest admitted 10-Q or 10-K statement was filed at most 120 days before the cutoff. |
-| Finnhub insider transactions | Capture reached `required_start` (30 days) with no saturated page. |
-| Finnhub insider sentiment | The response was reachable. A month with no row is reported as `no_records` and does not break the calendar. |
-| Finnhub company news | Capture reached `required_start` (7 days) with no saturated page. |
+| SEC Form 4 lines and 8-K filings | The submissions index was captured. A window with no filing is reported as `no_records` and does not break the calendar. |
 | GDELT | The window's request succeeded. A truncated window stays complete, and its per-day article counts are reported. |
 | Reddit | At least three of the five active subreddits (`stocks`, `investing`, `ValueInvesting`, `Daytrading`, `options`) reach `required_start` (7 days). A subreddit reaches it when each of its three searches holds an older post or returned fewer than 200 posts. `finance` is still captured and served, but does not count. |
 
@@ -767,8 +774,8 @@ data/datasets/<dataset-id>/copies/<copy-key>/coverage.json
 data/scoring/<dataset-id>/scoring.json
 ```
 
-*   Source keys: `prices`, `edgar_balance`, `edgar_cashflow`, `edgar_income`, `insider_transactions`,
-    `insider_sentiment`, `finnhub_news`, `gdelt_news`, `reddit_posts`.
+*   Source keys: `prices`, `edgar_balance`, `edgar_cashflow`, `edgar_income`, `form4_transactions`,
+    `form8k_events`, `gdelt_news`, `reddit_posts`.
 *   The ticker key is the first 16 hex characters of SHA-256 over the ticker. The copy key is the same over
     `<ticker>|<YYYY-MM-DD>`.
 *   The capture hash is SHA-256 over the sorted list of `<relative path>:<file hash>` lines.
@@ -816,9 +823,8 @@ The outer key in each example names the file; the file holds the value.
 |---|---|---|
 | `prices` | bar date | The date or close is missing |
 | `edgar_*` | `<freq>\|<Report Date>\|<Publish Date>`, where `freq` is `annual` (10-K) or `quarterly` (10-Q) | `filed` is missing or invalid |
-| `insider_transactions` | `<filing id>\|<name>\|<transactionDate>\|<transactionCode>\|<share>\|<transactionPrice>` | `filingDate` is missing or invalid |
-| `insider_sentiment` | `YYYY-MM` | The year or month is missing |
-| `finnhub_news` | vendor article `id`, else URL | `datetime` is missing or invalid |
+| `form4_transactions` | `<accession>\|<line number>` | None; the index supplies `acceptanceDateTime` |
+| `form8k_events` | accession number | None; the index supplies `acceptanceDateTime` |
 | `gdelt_news` | `<D>\|<URL>`, so each copy keeps only its own date's window | `seendate` is missing or invalid |
 | `reddit_posts` | post ID | `created_utc` is missing |
 
@@ -845,12 +851,11 @@ inclusive New York dates, but date descriptions do not name the time zone. A rev
 
 | Tool | Output | Date handling | Description change |
 |---|---|---|---|
-| `get_yfin_market_data` | Today's table, rounded to 2 decimals | `start_date`, `end_date`, end inclusive | End date is inclusive |
+| `get_yfin_market_data` | Weekly table, rounded to 2 decimals: first Open, highest High, lowest Low, last Close, summed Volume | `start_date`, `end_date`, end inclusive, two-calendar-year lookback | Weekly bars, end date is inclusive |
 | `get_stockstats_indicators_report` | Today's text | `curr_date`, `look_back_days` from the clamped date | None |
 | `get_edgar_balance_sheet`, `get_edgar_cashflow`, `get_edgar_income_statement` | Today's text, latest admitted statement | `curr_date` | New tools |
-| `get_insider_transactions` | Today's text, 30 days by `filingDate` | `curr_date` | Filing date window |
-| `get_insider_sentiment` | Today's text, latest admitted month with a row, at most three months before the cutoff | `curr_date` | Latest admitted month |
-| `get_finnhub_news` | Today's text | `start_date`, `end_date` | None |
+| `get_insider_transactions` | Form 4 lines grouped by filing, codes explained, footnotes once per filing, at most 100 lines | `curr_date`, 30 days by acceptance time | Moves to the EDGAR server |
+| `get_company_filings` | At most 3 filings, newest first, with item titles and text from the first item, each cut at 6,000 characters with a note | `end_date`, the 30 days through it | New tool for the news analyst |
 | `get_gdelt_news` | `### <title>`, `Source: <domain> \| Date: <seendate>`, `URL: <url>` | `start_date`, `end_date` | New tool |
 | `get_reddit_sentiment` | JSON below | `start_date`, `end_date` | No engagement data |
 
@@ -1149,6 +1154,18 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 *   **Proposed Changes**: Add rows for Finnhub news, GDELT and Reddit sentiment (AT-02, AT-03). These three tools also request a start before the lookback (AT-05). Add GDELT match, `no_usable_terms` and `no_term_overlap` cases. Remove the rest of
     `test_finnhub_and_gdelt_fresh_then_cached_do_not_share_runs` and `RedditTests`. Update `test_news_and_sentiment_have_disjoint_providers_and_tools` to expect `env_file=False`, and rewrite the sentiment tests to use a frozen copy. Check that output has no engagement fields (AT-07).
 
+### PR 10: Weekly price table
+
+#### 42. `mcp-servers/yfin-market-data-server/main.py`, `mcp-servers/yfin-market-data-server/services/yfin_service.py`, `mcp-servers/yfin-market-data-server/README.md` (Modify)
+
+*   **Type / Scope**: MCP server.
+*   **Proposed Changes**: `serve` clamps the window to start at most two calendar years before the cutoff and aggregates the admitted daily bars into Monday-to-Friday weeks labeled by their last admitted day. Capture, coverage and stockstats keep daily bars. A daily table over a long window exceeded the 32k-token model context.
+
+#### 43. `tests/test_time_cut_sources.py` (Modify)
+
+*   **Type / Scope**: Unit tests.
+*   **Proposed Changes**: The market rows expect weekly bars, a partial cutoff week and a `before_lookback` miss (AT-11).
+
 ### Acceptance criteria (spec 006)
 
 | ID | Criterion | PR |
@@ -1163,6 +1180,7 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 | AT-08 | Coverage separates reachable-but-empty from unreachable, applies each source's coverage rule, including the three-of-five Reddit rule, and yields one calendar shared by all tickers. | 2–5 |
 | AT-09 | The manual purge removes Reddit content from the capture, the dataset and nested study runs, and new runs on a purged dataset are refused. | 5–6 |
 | AT-10 | A date that still fails after two retries stops that ticker's chain and reports it as incomplete, a restart continues without repeating a succeeded date, and an output root holding another dataset's runs is refused. | 6 |
+| AT-11 | Daily bars aggregate into Monday-to-Friday weeks labeled by their last admitted day, the cutoff week stays partial, and a start exactly two calendar years before the cutoff is served whole, and an earlier start is clamped and logged as `before_lookback`. | 10 |
 
 ### Verification Plan
 
