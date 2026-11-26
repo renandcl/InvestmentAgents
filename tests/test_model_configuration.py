@@ -45,6 +45,7 @@ class ModelConfigurationTests(unittest.TestCase):
                     kwargs = model.call_args.kwargs
                     self.assertEqual(kwargs["client_args"]["base_url"], expected_base)
                     self.assertEqual(kwargs["client_args"]["api_key"], expected_key)
+                    self.assertEqual(kwargs["client_args"]["max_retries"], 6)
                     self.assertEqual(kwargs["model_id"], expected_model)
 
     def test_blank_environment_values_use_ollama_defaults(self):

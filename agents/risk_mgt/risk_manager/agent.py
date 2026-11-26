@@ -50,7 +50,7 @@ class RiskManager(Agent):
     def _init_model(self) -> None:
         settings = self.runtime.config.model_for("RISK_MANAGERS")
         self.model = OpenAIModel(
-            client_args={"base_url": settings.base_url, "api_key": settings.api_key},
+            client_args=settings.client_args,
             model_id=settings.model_id,
         )
 
