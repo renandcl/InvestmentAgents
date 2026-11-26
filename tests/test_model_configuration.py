@@ -7,16 +7,33 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import httpx
+import openai
 from isolation_helpers import study_options
 from strands import Agent
 
 from runtime.core.context import RunConfig
+from runtime.execution.agent import ProviderRetryStrategy
 
 ROOT = Path(__file__).resolve().parents[1]
 GROUPS = ("ANALYSTS", "RESEARCHERS", "TRADERS", "RISK_MANAGERS", "INVESTMENT_MANAGER")
 
 
 class ModelConfigurationTests(unittest.TestCase):
+    def test_provider_failures_retry_but_rejected_requests_do_not(self):
+        request = httpx.Request("POST", "http://localhost:11434/v1/chat/completions")
+
+        def status(code: int) -> openai.APIStatusError:
+            response = httpx.Response(code, request=request)
+            return openai.APIStatusError("failed", response=response, body=None)
+
+        strategy = ProviderRetryStrategy()
+        self.assertTrue(
+            strategy.is_retryable(openai.APIError("stream", request, body=None))
+        )
+        self.assertTrue(strategy.is_retryable(status(500)))
+        self.assertFalse(strategy.is_retryable(status(400)))
+
     def check_configuration(
         self, settings, expected_base, expected_key, expected_model
     ):
