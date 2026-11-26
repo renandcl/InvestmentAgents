@@ -65,7 +65,9 @@ memory.
 - PM-009: Memory uses the local Ollama server. Its LLM defaults to `qwen3:8b`, and
   `MEMORY_MODEL_ID` can name another model the server offers, such as an Ollama Cloud
   model. The embedding model stays `qwen3-embedding:0.6b`, since Ollama Cloud offers no
-  embedding model. Run provenance records both.
+  embedding model. Run provenance records both. The LLM may write 8,000 tokens per
+  reply, because a reasoning model such as `gpt-oss` spends Mem0's default 2,000 on
+  reasoning and leaves its JSON reply cut off, which Mem0 drops without an error.
 
 ## Acceptance
 

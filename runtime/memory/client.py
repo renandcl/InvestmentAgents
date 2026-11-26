@@ -39,6 +39,9 @@ class NullMemory:
         return None
 
 
+MEMORY_LLM_MAX_TOKENS = 8000
+
+
 def memory_config(root: Path) -> dict[str, Any]:
     return {
         "history_db_path": str(root / "history.sqlite3"),
@@ -53,6 +56,7 @@ def memory_config(root: Path) -> dict[str, Any]:
             "provider": "openai",
             "config": {
                 "model": memory_llm_model(),
+                "max_tokens": MEMORY_LLM_MAX_TOKENS,
                 "openai_base_url": "http://localhost:11434/v1",
                 "api_key": "ollama",  # pragma: allowlist secret
             },
