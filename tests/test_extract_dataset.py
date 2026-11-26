@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import Mock, patch
-from urllib.error import URLError
+from urllib.error import HTTPError
 
 import pandas as pd
 
@@ -588,7 +588,7 @@ class NewsCaptureTests(unittest.TestCase):
             stamp = url.rsplit("/", 1)[1][:14]
             requested.append(stamp)
             if stamp == "20260105040000":
-                raise URLError("reset")
+                raise HTTPError(url, 404, "Not Found", {}, None)
             return archive(slots.get(stamp, []))
 
         with patch.object(service, "urlopen", side_effect=opened):
@@ -603,6 +603,7 @@ class NewsCaptureTests(unittest.TestCase):
         self.assertEqual(sum(r.payload["pool"] == "macro" for r in records), 250)
         entry = service.coverage(self.request, self.raw)["2026-01-09"]["gdelt_news"]
         self.assertTrue(entry["truncated"])
+        self.assertEqual(entry["missing_slots"], 1)
         self.assertFalse(entry["reachable"])
         self.assertTrue(entry["coverage_rule_met"])
 

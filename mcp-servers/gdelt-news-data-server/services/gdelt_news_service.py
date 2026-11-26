@@ -62,11 +62,11 @@ MATCH_ORDER = {"both": 0, "title": 1, "organization": 2}
 
 
 def _slots(start: datetime, end: datetime) -> list[datetime]:
-    """Even-hour UTC slots after start and up to end."""
+    """Even-hour UTC slots from start to end, both included."""
     slot = start.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
     slots = []
     while slot <= end:
-        if slot > start and slot.hour in SLOT_HOURS:
+        if slot >= start and slot.hour in SLOT_HOURS:
             slots.append(slot)
         slot += timedelta(hours=1)
     return slots
@@ -97,6 +97,8 @@ def _filter(text: str) -> dict[str, list[dict[str, Any]]]:
         if not found:
             continue
         title = html.unescape(found.group(1)).strip()
+        if not title:
+            continue
         organizations = [o.strip() for o in fields[13].split(";") if o.strip()]
         try:
             tone = abs(float(fields[15].split(",")[0]))
@@ -194,7 +196,10 @@ def _window(
             reachable = False
             continue
         content = read_slice(folder, name)
-        missing += content["missing"]
+        if content["missing"]:
+            missing += 1
+            reachable = False
+            continue
         for pool, key in (("ticker", request["ticker"]), ("macro", "macro")):
             for row in content["pools"].get(key, []):
                 try:
@@ -202,7 +207,7 @@ def _window(
                 except ValueError:
                     dropped += 1
                     continue
-                if start < seen.replace(tzinfo=timezone.utc) <= cutoff:
+                if start <= seen.replace(tzinfo=timezone.utc) <= cutoff:
                     rows[pool].append(row)
     records: dict[str, Record] = {}
     truncated = False
