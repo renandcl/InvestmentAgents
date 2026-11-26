@@ -28,12 +28,13 @@ acceptance criteria.
   and writes one frozen copy per (ticker, date) under a new dataset ID.
 - TC-004: Study runs read only the frozen copy, make no data vendor call and receive no
   vendor keys.
-- TC-005: GDELT replaces DuckDuckGo as the general news source, with one request per
-  candidate date and pool. Agent search terms match the frozen pool and never reach GDELT.
-  Capture waits 6 seconds before each request, under GDELT's limit of one every 5. A 429
-  or empty reply stops GDELT requests for 30 minutes and leaves the slice for a resumed
-  capture. GDELT is optional: an uncaptured window keeps its date in the study, and its
-  tool replies carry a note and record a `news_unreachable` miss.
+- TC-005: GDELT replaces DuckDuckGo as the general news source. Capture reads GDELT's
+  GKG 2.1 bulk files for the slots at even UTC hours, 12 a day, instead of the
+  rate-limited DOC API. Each slot is filtered once into a pool per ticker and one shared
+  macro pool, and each date keeps at most 250 ranked articles per pool from the 7 days up
+  to its cutoff. Agent search terms match the frozen pool and never reach GDELT. GDELT is
+  optional: a window with an uncaptured slot keeps its date in the study, and its tool
+  replies carry a note and record a `news_unreachable` miss.
 - TC-006: Tool date arguments stay in the schemas. Out-of-range dates are clamped, and the
   tool output says so.
 - TC-007: A request the copy cannot fully answer is recorded as a miss with a reason, and
@@ -70,3 +71,4 @@ the dataset, and forward collection on a schedule.
 | AT-09 | The manual purge removes Reddit content from the capture, the dataset and nested study runs, and new runs on a purged dataset are refused. | 5–6 |
 | AT-10 | A date that still fails after two retries stops that ticker's chain and reports it as incomplete, a restart continues without repeating a succeeded date, and an output root holding another dataset's runs is refused. | 6 |
 | AT-11 | Daily bars aggregate into Monday-to-Friday weeks labeled by their last admitted day, the cutoff week stays partial, a start exactly two calendar years before the cutoff is served whole, and an earlier start is clamped and logged as `before_lookback`. | 10 |
+| AT-12 | GDELT capture reads only the even-hour bulk slots, keeps title or organization matches per pool, drops rows first seen after the cutoff, keeps one row per duplicate title and at most 250 per pool, and reports a window with an unfinished slot as unreachable. | 11 |

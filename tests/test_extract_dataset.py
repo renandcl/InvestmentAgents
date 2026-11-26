@@ -1,15 +1,16 @@
 import importlib.util
+import io
 import json
 import os
 import sys
 import unittest
+import zipfile
 from datetime import date, datetime, timedelta, timezone
-from http.client import IncompleteRead
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import Mock, patch
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 
 import pandas as pd
 
@@ -550,48 +551,61 @@ class NewsCaptureTests(unittest.TestCase):
             "candidates": [candidate("2026-01-09", "2026-01-09T05:00:00Z")],
         }
 
-    def test_gdelt_cuts_late_articles_and_keeps_truncated_window(self) -> None:
-        service = load_service("gdelt_capture", GDELT_PATH)
-        early = {"url": "u1", "seendate": "20260109T050000Z", "title": "Apple"}
-        late = {"url": "u2", "seendate": "20260109T050100Z", "title": "Apple"}
-        filler = [{"url": f"m{n}", "seendate": "20260105T120000Z"} for n in range(250)]
-        write_slice(self.raw, "ticker-2026-01-09", [early, late])
-        write_slice(self.raw.parent / "macro", "macro-2026-01-09", filler)
-        urls = {r.payload["url"] for r in service.normalize(self.request, self.raw)}
-        self.assertIn("u1", urls)
-        self.assertNotIn("u2", urls)
+    def test_gdelt_bulk_slots_pool_cut_rank_and_report_gaps(self) -> None:
+        service = load_service("gdelt_bulk_capture", GDELT_PATH)
+
+        def row(
+            stamp: str, url: str, title: str, orgs: str = "", tone: str = "1"
+        ) -> str:
+            fields = [""] * 27
+            fields[1], fields[3], fields[4] = stamp, "example.com", url
+            fields[13], fields[15] = orgs, f"{tone},0"
+            fields[26] = f"<PAGE_TITLE>{title}</PAGE_TITLE>"
+            return "\t".join(fields)
+
+        def archive(lines: list[str]) -> io.BytesIO:
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w") as handle:
+                handle.writestr("slot.gkg.csv", "\n".join(lines))
+            return io.BytesIO(buffer.getvalue())
+
+        last = "20260109040000"
+        slots = {
+            last: [
+                row(last, "u1", "Apple earnings beat", "apple inc"),
+                row(last, "u2", "Apple earnings beat"),
+                row(last, "u3", "iPhone maker cuts jobs", "apple inc", tone="9"),
+                row("20260109050100", "u4", "Apple after the cutoff"),
+                row(last, "u5", "Oranges are cheap"),
+            ],
+            "20260108040000": [
+                row("20260108040000", f"m{n}", f"Tariffs story {n}") for n in range(251)
+            ],
+        }
+        requested = []
+
+        def opened(url: str, timeout: int) -> io.BytesIO:
+            stamp = url.rsplit("/", 1)[1][:14]
+            requested.append(stamp)
+            if stamp == "20260105040000":
+                raise HTTPError(url, 404, "Not Found", {}, None)
+            return archive(slots.get(stamp, []))
+
+        with patch.object(service, "urlopen", side_effect=opened):
+            service.fetch(self.request, self.raw)
+        self.assertEqual(len(requested), 7 * 12)
+        self.assertTrue(
+            all(s[8:10] in {f"{h:02d}" for h in range(0, 24, 2)} for s in requested)
+        )
+        records = service.normalize(self.request, self.raw)
+        ticker = [r.payload["url"] for r in records if r.payload["pool"] == "ticker"]
+        self.assertEqual(ticker, ["u1", "u3"])
+        self.assertEqual(sum(r.payload["pool"] == "macro" for r in records), 250)
         entry = service.coverage(self.request, self.raw)["2026-01-09"]["gdelt_news"]
         self.assertTrue(entry["truncated"])
-        self.assertTrue(entry["coverage_rule_met"])
-
-    def test_gdelt_exhausted_retries_leave_window_unreachable(self) -> None:
-        service = load_service("gdelt_retry_capture", GDELT_PATH)
-        with (
-            patch.object(service.time, "sleep"),
-            patch.object(
-                service,
-                "urlopen",
-                side_effect=[URLError("refused"), *[IncompleteRead(b"")] * 2] * 2,
-            ),
-        ):
-            service.fetch(self.request, self.raw)
-        entry = service.coverage(self.request, self.raw)["2026-01-09"]["gdelt_news"]
+        self.assertEqual(entry["missing_slots"], 1)
         self.assertFalse(entry["reachable"])
         self.assertTrue(entry["coverage_rule_met"])
-
-    def test_gdelt_throttle_stops_requests_until_the_cooldown_ends(self) -> None:
-        service = load_service("gdelt_throttle_capture", GDELT_PATH)
-        refused = HTTPError("url", 429, "Too Many Requests", {}, None)
-        with (
-            patch.object(service.time, "sleep"),
-            patch.object(service, "urlopen", side_effect=[refused]) as urlopen,
-        ):
-            service.fetch(self.request, self.raw)
-            service.fetch(self.request, self.raw)
-        self.assertEqual(urlopen.call_count, 1)
-        self.assertTrue((self.raw.parent / service.THROTTLE_MARKER).exists())
-        entry = service.coverage(self.request, self.raw)["2026-01-09"]["gdelt_news"]
-        self.assertFalse(entry["reachable"])
 
 
 REDDIT_PATH = "mcp-servers/reddit-news-data-server/services/reddit_news_service.py"

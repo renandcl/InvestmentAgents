@@ -48,8 +48,8 @@ that creates a run and starts its providers.
 **Sources.** yfinance supplies daily prices, and stockstats computes technical indicators
 from them. SimFin supplies financial statements from downloaded CSV files. Finnhub supplies
 company news and insider data. Reddit supplies social posts. GDELT is a public index of
-worldwide news; this design uses its DOC 2.0 article search. Its `seendate` is when GDELT
-first saw an article, which is at or after publication.
+worldwide news; this design reads its GKG 2.1 bulk files, one per 15 minutes. Each row's
+`DATE` is when GDELT first saw the article, which is at or after publication.
 
 **Memory.** Some agents store facts extracted from their own reports in earlier runs, and
 later runs for the same ticker are seeded with them (spec 005). Seeds come only from earlier
@@ -180,10 +180,12 @@ Decided by the author on 2026-11-18. The Technical Plan builds on these.
     served. There is no separate live, uncut mode.
 *   **Execution at D's close.** Weekly dates use Friday's close, and the cutoff
     stays at midnight at the end of the previous trading day.
-*   **GDELT uses one request per weekly date and pool.** This keeps extraction to
-    about 380 requests. A live probe showed the cost: with relevance sorting, 151
-    of 250 articles came from the window's first day. The paper discloses this
-    uneven spread.
+*   **GDELT news comes from bulk files, sampled every 2 hours.** The DOC 2.0 API refused
+    almost every request from the study machine (HTTP 429), even 20 seconds apart, and its
+    block outlasted 30-minute pauses. The bulk files have no rate limit. Capture keeps the
+    files of the 12 slots at even UTC hours, 1 in 8, which cuts the study window's
+    download from 114 GB to about 14 GB and still fills a large ticker's 250-article cap.
+    The paper discloses the sampling.
 *   **Agent search terms are written by the LLM** and matched against the frozen pool.
     They never reach GDELT. Only the fixed capture queries do.
 *   **News and social lookback is 7 days,** matching the prompts' "past week".
@@ -218,9 +220,6 @@ Decided by the author on 2026-11-18. The Technical Plan builds on these.
 
 ## Open Questions
 
-*   **GDELT capture queries.** The live probe of the macro query (listed in the Detailed
-    Implementation Plan) was refused by GDELT's rate limit, so PR 4 confirms the macro query
-    and one ticker query with live requests.
 *   **Finnhub history.** Finnhub's free plan reportedly keeps one rolling year of company news.
     Whether that limit also applies to insider data is unmeasured. The build's coverage report
     settles the first study date.
@@ -369,17 +368,29 @@ to the extractor. Tool functions in `main.py` call only `serve`.
 Its tool keeps
 DuckDuckGo's arguments (`query`, `start_date`, `end_date`).
 
-*   Each candidate date gets one request per pool, covering the 7 days up to the cutoff,
-    with relevance sorting and the 250-article maximum.
-*   There are eight pools: one per ticker, with terms OR-combined, and one shared
-    macro pool.
-*   Capture requests the 7 days ending at the cutoff, for each candidate date. GDELT's end
-    time overran by 24 hours in the live probe, so normalisation drops articles first seen
-    after the cutoff. It also removes duplicate URLs and records the earliest and latest
-    `seendate`.
-*   GDELT's relevance ranking is not documented in anything checked, so it could reflect
-    signals later than the cutoff. It can only affect which admitted articles are selected,
-    and it can never admit a later article. The paper discloses this.
+*   Capture downloads `https://data.gdeltproject.org/gdeltv2/<YYYYMMDDHHMMSS>.gkg.csv.zip`
+    for each slot at an even UTC hour from 7 days before the first candidate's cutoff to
+    the last cutoff, eight at a time. Each zip is read in memory and never stored. A missing
+    file (404) is recorded as a missing slot; other errors leave the slot for a resumed
+    capture.
+*   A row gives the page title (`<PAGE_TITLE>` in the extras field, present in about 98% of
+    rows), source domain, URL, `DATE` and organizations. `DATE` is the 15-minute slot in
+    which GDELT first saw the article; in a test day it equalled the DOC API's `seendate`
+    for every shared URL. Rows without a title are dropped.
+*   There are eight pools: one per ticker and one shared macro pool. A ticker pool takes a
+    row whose title contains one of its terms as a whole word (company names in any case,
+    the ticker symbol in upper case) or whose organizations name the company. The macro pool
+    takes a row whose title contains a macro term. Each slot is stored once with every
+    pool's rows, so the tickers share one download.
+*   For each candidate date, a pool takes the slots in the 7 days up to the cutoff and drops
+    rows first seen after the cutoff. Duplicate URLs and duplicate titles (lower-cased,
+    spaces collapsed) keep the earliest row. Rows rank by match, title and organizations
+    first, then title only, then organizations only; then by absolute tone, larger first;
+    then newest; then URL. Each pool keeps 250, and a window that had more is reported as
+    truncated. A URL in both pools stays `ticker`.
+*   Known limits: an article naming the company only in its body is missed (9 of the DOC
+    API's 47 AAPL articles in the test day); sampling keeps 1 slot in 8; and the names
+    Apple, Amazon and Meta admit some unrelated titles, which the ranking pushes down.
 *   `serve` searches the ticker pool and the macro pool together. It splits the agent's
     search terms into lower-case words of two or more characters and removes the fixed
     stop-word list in the Detailed Implementation Plan. An article matches when its title contains one of the words
@@ -387,12 +398,7 @@ DuckDuckGo's arguments (`query`, `start_date`, `end_date`).
     matches every article in the ticker pool. Results rank by matched words, then
     newest, then `id`.
 *   Output holds the headline, source domain, time and URL.
-*   GDELT asks for at most one request every 5 seconds, and blocks persist while a
-    client keeps retrying. Capture waits 6 seconds before each request. A 429, or a 200
-    without `articles`, writes a 30-minute `throttled-until` marker that stops every GDELT
-    request of the capture, leaving the slice for a resumed capture. Other errors retry
-    after 30 and 60 seconds.
-*   News is optional. An uncaptured window still meets its coverage rule and is
+*   News is optional. A window with an unfinished slot still meets its coverage rule and is
     reported as unreachable; its tool replies add a note and record `news_unreachable`.
 
 #### Component 5: Frozen dataset reader (`runtime/providers/dataset.py`, new)
@@ -1166,6 +1172,18 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 *   **Type / Scope**: Unit tests.
 *   **Proposed Changes**: The market rows expect weekly bars, a partial cutoff week and a `before_lookback` miss (AT-11).
 
+### PR 11: GDELT bulk news
+
+#### 44. `mcp-servers/gdelt-news-data-server/services/gdelt_news_service.py`, `mcp-servers/gdelt-news-data-server/README.md` (Modify)
+
+*   **Type / Scope**: MCP service.
+*   **Proposed Changes**: `fetch` reads the sampled GKG 2.1 slots as Component 4 states and writes one `slots/<YYYYMMDDHHMMSS>` slice per slot under `gdelt_news/`, holding every pool's rows. `_window` builds each date's pools from those slices. The DOC API search, its pacing and the throttle marker are removed. `serve` is unchanged. A capture made with the DOC API keeps its files, and building it reports every window as unreachable.
+
+#### 45. `tests/test_extract_dataset.py` (Modify)
+
+*   **Type / Scope**: Unit tests.
+*   **Proposed Changes**: Replace the DOC API capture tests with one that filters a small zipped GKG slot into pools, cuts rows after the cutoff, removes duplicate titles, ranks and caps a window, and reports an unfinished slot as unreachable (AT-12).
+
 ### Acceptance criteria (spec 006)
 
 | ID | Criterion | PR |
@@ -1181,6 +1199,7 @@ or did not reach the window start, and `ok` otherwise. Each post holds `id`, `ti
 | AT-09 | The manual purge removes Reddit content from the capture, the dataset and nested study runs, and new runs on a purged dataset are refused. | 5–6 |
 | AT-10 | A date that still fails after two retries stops that ticker's chain and reports it as incomplete, a restart continues without repeating a succeeded date, and an output root holding another dataset's runs is refused. | 6 |
 | AT-11 | Daily bars aggregate into Monday-to-Friday weeks labeled by their last admitted day, the cutoff week stays partial, and a start exactly two calendar years before the cutoff is served whole, and an earlier start is clamped and logged as `before_lookback`. | 10 |
+| AT-12 | GDELT capture reads only the even-hour bulk slots, keeps title or organization matches per pool, drops rows first seen after the cutoff, keeps one row per duplicate title and at most 250 per pool, and reports a window with an unfinished slot as unreachable. | 11 |
 
 ### Verification Plan
 
