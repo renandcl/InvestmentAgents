@@ -631,6 +631,7 @@ class SDKIsolationTests(unittest.IsolatedAsyncioTestCase):
             {
                 "base_url": credentials["TRADERS_BASE_URL"],
                 "api_key": credentials["TRADERS_API_KEY"],
+                "max_retries": 6,
             },
         )
         manifest = runtime.context.path("manifest.json").read_text()

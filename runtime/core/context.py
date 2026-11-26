@@ -35,6 +35,7 @@ def memory_llm_model() -> str:
 
 
 MEMORY_EMBEDDING_MODEL = "qwen3-embedding:0.6b"
+MODEL_MAX_RETRIES = 6
 # Names the analysts' tool and source set; change it whenever that set changes.
 SOURCE_POLICY = "008-8k-news-filings"
 
@@ -92,6 +93,15 @@ class ModelSettings:
     base_url: str = field(repr=False)
     api_key: str = field(repr=False)
     model_id: str
+
+    @property
+    def client_args(self) -> dict[str, str | int]:
+        """OpenAI client arguments; retries outlast Ollama Cloud's short 500 bursts."""
+        return {
+            "base_url": self.base_url,
+            "api_key": self.api_key,
+            "max_retries": MODEL_MAX_RETRIES,
+        }
 
 
 class RunConfigOptions(TypedDict, total=False):
