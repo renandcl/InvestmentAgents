@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 
 from isolation_helpers import new_runtime
 
+from runtime.memory.client import memory_config
 from runtime.memory.snapshots import SEARCH_CANDIDATES
 from runtime.memory.worker import serve
 
@@ -20,6 +21,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class MemoryConfigurationTests(unittest.TestCase):
+    def test_memory_model_id_replaces_only_the_llm(self):
+        with patch.dict(os.environ, {"MEMORY_MODEL_ID": "gpt-oss:120b-cloud"}):
+            config = memory_config(Path("memory"))
+        self.assertEqual(config["llm"]["config"]["model"], "gpt-oss:120b-cloud")
+        self.assertEqual(config["embedder"]["config"]["model"], "qwen3-embedding:0.6b")
+
     def test_memory_queries_use_entity_filters_and_top_k(self):
         with TemporaryDirectory() as tmp:
             runtime = new_runtime(Path(tmp))

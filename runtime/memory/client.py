@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING, Any
 from agents.hooks.contracts import MAX_MEMORY_MATCHES, ContractError
 from runtime.core.context import (
     MEMORY_EMBEDDING_MODEL,
-    MEMORY_LLM_MODEL,
     REPO_ROOT,
     MemoryMode,
+    memory_llm_model,
 )
 from runtime.core.errors import RunContextMismatch
 from runtime.memory.snapshots import prepare_seeds
@@ -52,7 +52,7 @@ def memory_config(root: Path) -> dict[str, Any]:
         "llm": {
             "provider": "openai",
             "config": {
-                "model": MEMORY_LLM_MODEL,
+                "model": memory_llm_model(),
                 "openai_base_url": "http://localhost:11434/v1",
                 "api_key": "ollama",  # pragma: allowlist secret
             },

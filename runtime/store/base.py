@@ -15,9 +15,9 @@ from agents.hooks.contracts import ContractError
 from agents.hooks.specs import AGENT_SPECS
 from runtime.core.context import (
     MEMORY_EMBEDDING_MODEL,
-    MEMORY_LLM_MODEL,
     SOURCE_POLICY,
     identifier,
+    memory_llm_model,
     utc_now,
 )
 from runtime.core.errors import (
@@ -84,7 +84,7 @@ class StoreBase:
             "memory_request_timeout": config.memory_request_timeout,
             "model_ids": {m.group: m.model_id for m in config.models},
             "memory_model_ids": {
-                "llm": MEMORY_LLM_MODEL,
+                "llm": memory_llm_model(),
                 "embedding": MEMORY_EMBEDDING_MODEL,
             },
             "dataset_id": dataset.dataset_id,
