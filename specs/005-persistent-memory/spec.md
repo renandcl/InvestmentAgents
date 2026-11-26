@@ -62,6 +62,10 @@ memory.
   of the target run's analysis date. Source snapshots, merged seeds and exported
   snapshots each hold at most 9,999 memories. Reaching 10,000, the retrieval limit,
   fails rather than silently truncating.
+- PM-009: Memory uses the local Ollama server. Its LLM defaults to `qwen3:8b`, and
+  `MEMORY_MODEL_ID` can name another model the server offers, such as an Ollama Cloud
+  model. The embedding model stays `qwen3-embedding:0.6b`, since Ollama Cloud offers no
+  embedding model. Run provenance records both.
 
 ## Acceptance
 
