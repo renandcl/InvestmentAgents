@@ -25,6 +25,7 @@ class MemoryConfigurationTests(unittest.TestCase):
         with patch.dict(os.environ, {"MEMORY_MODEL_ID": "gpt-oss:120b-cloud"}):
             config = memory_config(Path("memory"))
         self.assertEqual(config["llm"]["config"]["model"], "gpt-oss:120b-cloud")
+        self.assertEqual(config["llm"]["config"]["max_tokens"], 8000)
         self.assertEqual(config["embedder"]["config"]["model"], "qwen3-embedding:0.6b")
 
     def test_memory_queries_use_entity_filters_and_top_k(self):
