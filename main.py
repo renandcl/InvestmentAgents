@@ -16,6 +16,7 @@ from agents.investment_manager.agent import InvestmentManager
 from runtime.core.context import (
     REPO_ROOT,
     SOURCE_POLICY,
+    MemoryMode,
     RunConfig,
     contained,
     identifier,
@@ -67,6 +68,7 @@ def recorded_runs(folder: Path) -> list[dict[str, Any]]:
                     json.loads(config).get("dataset_id"),
                     json.loads(config).get("dataset_hash"),
                     json.loads(config).get("source_policy"),
+                    json.loads(config).get("memory_mode"),
                 ),
             }
         )
@@ -115,6 +117,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--dataset-root", type=Path, default=REPO_ROOT / "data" / "datasets"
     )
     parser.add_argument("--output-root", type=Path, required=True)
+    parser.add_argument(
+        "--memory-mode",
+        choices=[mode.value for mode in MemoryMode],
+        default=MemoryMode.PERSISTENT.value,
+    )
     args = parser.parse_args(argv)
     configure_logging()
     dataset_root = args.dataset_root.absolute()
@@ -125,7 +132,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (ContractError, OSError) as error:
         print(f"Dataset refused: {error}")
         return 1
-    dataset = (args.dataset_id, args.dataset_hash, SOURCE_POLICY)
+    dataset = (args.dataset_id, args.dataset_hash, SOURCE_POLICY, args.memory_mode)
     folders = (
         [output_root, *(p for p in output_root.iterdir() if p.is_dir())]
         if output_root.is_dir()
@@ -133,13 +140,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     if any(run["dataset"] != dataset for f in folders for run in recorded_runs(f)):
         print(
-            f"Output root {output_root} holds runs of another dataset or source policy"
+            f"Output root {output_root} holds runs of another dataset, source policy"
+            " or memory mode"
         )
         return 1
     options: RunConfigOptions = {
         "dataset_id": args.dataset_id,
         "dataset_hash": args.dataset_hash,
         "dataset_root": dataset_root,
+        "memory_mode": MemoryMode(args.memory_mode),
     }
     dates = [item["date"] for item in manifest["dates"]]
     incomplete = []

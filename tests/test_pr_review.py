@@ -17,7 +17,7 @@ from test_run_lifecycle import ReportingAgent
 import main
 from agents.hooks.contracts import ContractError
 from agents.hooks.specs import AGENT_SPECS
-from runtime.core.context import MemoryMode, RunConfig
+from runtime.core.context import RunConfig
 from runtime.core.errors import (
     InvalidRunConfig,
     RunExecutionError,
@@ -59,9 +59,7 @@ class ReviewUnitTests(unittest.TestCase):
 
         async def analyze(ticker, date, **options):
             calls.append((ticker, date))
-            runtime = create_run(
-                RunConfig(ticker, date, memory_mode=MemoryMode.OFF, **options)
-            )
+            runtime = create_run(RunConfig(ticker, date, **options))
             if (ticker, date) in failing:
                 safe = SafeError("ExecutionFailure", "invocation")
                 raise RunExecutionError(runtime.context, "FAILED", safe)
@@ -69,10 +67,11 @@ class ReviewUnitTests(unittest.TestCase):
                 db.execute("UPDATE run SET status='SUCCEEDED'")
             return SimpleNamespace(run_id=runtime.context.run_id, status="SUCCEEDED")
 
-        def batch(dataset_id, dataset_hash, output="study-runs"):
+        def batch(dataset_id, dataset_hash, output="study-runs", memory="OFF"):
             arguments = ["--dataset-id", dataset_id, "--dataset-hash", dataset_hash]
             arguments += ["--dataset-root", str(datasets)]
             arguments += ["--output-root", str(self.root / output)]
+            arguments += ["--memory-mode", memory]
             with (
                 patch.object(main, "run_analysis", side_effect=analyze),
                 patch("sys.stdout", new_callable=io.StringIO) as output,
@@ -110,6 +109,7 @@ class ReviewUnitTests(unittest.TestCase):
         self.assertEqual(batch("study", digest, "standalone")[0], 1)
         with patch.object(main, "SOURCE_POLICY", "older-sources"):
             self.assertEqual(batch("study", digest)[0], 1)
+        self.assertEqual(batch("study", digest, memory="PERSISTENT")[0], 1)
         self.assertEqual(calls, [])
 
     def test_report_follows_workflow_with_final_decision_last(self):

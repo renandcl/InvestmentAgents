@@ -43,8 +43,9 @@ acceptance criteria.
   only when every source meets its coverage rule for every ticker, every model's training
   cutoff is earlier and the exit price exists.
 - TC-009: Each run records the dataset ID, dataset hash, cutoff and all model IDs.
-- TC-010: Memory stays on. Each architecture has its own output root with one folder per
-  ticker, and each ticker's dates run in ascending order. A date that still fails after two
+- TC-010: Memory stays on by default; `main.py --memory-mode OFF` runs a baseline without
+  memory, and an output root holds runs of one memory mode only. Each architecture has its
+  own output root with one folder per ticker, and each ticker's dates run in ascending order. A date that still fails after two
   retries stops that ticker's chain, and a restart never repeats a succeeded date.
 - TC-011: The author runs the Reddit purge manually after the study finishes. It covers the
   capture, the dataset and nested study runs, and new runs on a purged dataset are refused.
