@@ -1,11 +1,12 @@
 """Model configuration must accept the blank values in .env.example."""
 
+import asyncio
 import importlib
 import os
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import openai
@@ -20,6 +21,28 @@ GROUPS = ("ANALYSTS", "RESEARCHERS", "TRADERS", "RISK_MANAGERS", "INVESTMENT_MAN
 
 
 class ModelConfigurationTests(unittest.TestCase):
+    def test_empty_replies_retry_until_the_attempts_run_out(self):
+        strategy = ProviderRetryStrategy(max_attempts=2)
+        thinking = {"reasoningContent": {"reasoningText": {"text": "Plan."}}}
+
+        def reply(*content: dict) -> SimpleNamespace:
+            message = {"role": "assistant", "content": list(content)}
+            response = SimpleNamespace(message=message, stop_reason="end_turn")
+            return SimpleNamespace(stop_response=response, exception=None, retry=False)
+
+        empty, answered = reply(thinking), reply(thinking, {"text": "BUY"})
+        with patch("asyncio.sleep", new=AsyncMock()):
+            asyncio.run(strategy._handle_after_model_call(empty))
+            asyncio.run(strategy._handle_after_model_call(answered))
+            again = reply(thinking)
+            asyncio.run(strategy._handle_after_model_call(again))
+            last = reply()
+            asyncio.run(strategy._handle_after_model_call(last))
+        self.assertTrue(empty.retry)
+        self.assertFalse(answered.retry)
+        self.assertTrue(again.retry)
+        self.assertFalse(last.retry)
+
     def test_provider_failures_retry_but_rejected_requests_do_not(self):
         request = httpx.Request("POST", "http://localhost:11434/v1/chat/completions")
 
@@ -63,6 +86,7 @@ class ModelConfigurationTests(unittest.TestCase):
                     self.assertEqual(kwargs["client_args"]["base_url"], expected_base)
                     self.assertEqual(kwargs["client_args"]["api_key"], expected_key)
                     self.assertEqual(kwargs["client_args"]["max_retries"], 6)
+                    self.assertEqual(kwargs["client_args"]["timeout"], 180)
                     self.assertEqual(kwargs["model_id"], expected_model)
 
     def test_blank_environment_values_use_ollama_defaults(self):

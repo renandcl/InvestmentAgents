@@ -36,6 +36,7 @@ def memory_llm_model() -> str:
 
 MEMORY_EMBEDDING_MODEL = "qwen3-embedding:0.6b"
 MODEL_MAX_RETRIES = 6
+MODEL_TIMEOUT_SECONDS = 180
 # Names the analysts' tool and source set; change it whenever that set changes.
 SOURCE_POLICY = "008-8k-news-filings"
 
@@ -96,11 +97,13 @@ class ModelSettings:
 
     @property
     def client_args(self) -> dict[str, str | int]:
-        """OpenAI client arguments; retries outlast Ollama Cloud's short 500 bursts."""
+        """OpenAI client arguments: retries outlast Ollama Cloud's short 500 bursts,
+        and the timeout turns a stalled stream into a retryable error."""
         return {
             "base_url": self.base_url,
             "api_key": self.api_key,
             "max_retries": MODEL_MAX_RETRIES,
+            "timeout": MODEL_TIMEOUT_SECONDS,
         }
 
 
