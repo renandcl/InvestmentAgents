@@ -20,7 +20,9 @@ from runtime.core.errors import RunContextMismatch, RunContextRequired
 from runtime.execution.lifecycle import RunRuntime
 
 if TYPE_CHECKING:
+    from strands.hooks import AfterModelCallEvent
     from strands.types.agent import AgentInput
+    from strands.types.content import Message
 
     from runtime.core.types import DebateHandle
 
@@ -102,13 +104,35 @@ class Invocation:
     debate_handle: DebateHandle | None = None
 
 
+def _empty(message: Message) -> bool:
+    """A reply with neither text nor a tool call, as a stalled stream returns."""
+    return not any(
+        block.get("text", "").strip() or "toolUse" in block
+        for block in message["content"]
+    )
+
+
 class ProviderRetryStrategy(ModelRetryStrategy):
-    """Also retries provider failures, such as an HTTP 500 sent within a stream."""
+    """Also retries provider failures: an HTTP 500 within a stream, or an empty reply."""
 
     def is_retryable(self, exception: Exception) -> bool:
         if isinstance(exception, APIStatusError):
             return exception.status_code >= 500
         return isinstance(exception, APIError) or super().is_retryable(exception)
+
+    async def _handle_after_model_call(self, event: AfterModelCallEvent) -> None:
+        response = event.stop_response
+        if (
+            response is None
+            or event.retry
+            or not _empty(response.message)
+            or self._current_attempt + 1 >= self._max_attempts
+        ):
+            await super()._handle_after_model_call(event)
+            return
+        await asyncio.sleep(self._calculate_delay(self._current_attempt))
+        self._current_attempt += 1
+        event.retry = True
 
 
 class RunAgent(Agent):
