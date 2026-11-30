@@ -1,6 +1,8 @@
 """Summarize a finished batch: decisions, failures, tokens, forward returns and leakage.
 
 uv run python -m utils.analyze_runs --output-root data/runs/baseline-off --dataset-id study-2
+
+Add --export PATH to write the per-run rows that the thesis figures are drawn from.
 """
 
 from __future__ import annotations
@@ -251,6 +253,7 @@ def main() -> None:
         "--mlflow-db", type=Path, default=ROOT / "data/mlflow/mlflow.db"
     )
     parser.add_argument("--cost-bps", type=float, default=10.0)
+    parser.add_argument("--export", type=Path)
     args = parser.parse_args()
     runs = load_runs(ROOT / args.output_root)
     attach_usage(runs, ROOT / args.mlflow_db)
@@ -286,6 +289,21 @@ def main() -> None:
         ),
     }
     print(json.dumps(report, indent=1))
+    if args.export:
+        rows = [
+            {
+                "ticker": r["ticker"],
+                "date": r["date"],
+                "decision": r["decision"],
+                "trader": r["trader"],
+                "ret": r["return"],
+                "minutes": r["minutes"],
+                "tokens": r["usage"]["input"] + r["usage"]["output"],
+            }
+            for r in sorted(ok, key=lambda r: (r["ticker"], r["date"]))
+        ]
+        export = {"runs": rows, "agent_tokens": dict(agents.most_common())}
+        args.export.write_text(json.dumps(export, indent=0))
 
 
 if __name__ == "__main__":
