@@ -10,13 +10,22 @@ from agents.hooks.contracts import ContractError
 PROMPT = (Path(__file__).parent / "reflection_prompt.txt").read_text(encoding="utf-8")
 DEFAULT_BAND = 0.02
 DECISION = re.compile(r"\b(BUY|SELL|HOLD|REJECTED|REJECT)\b")
-CLOSING = re.compile(r"^Situation:\s*(\S.*)\n+Lesson:\s*(\S.*)\s*$", re.MULTILINE)
+LABELED = re.compile(
+    r"(?i:decision|action|recommendation)\W{0,10}(BUY|SELL|HOLD|REJECTED|REJECT)\b"
+)
+CLOSING = re.compile(
+    r"^Situation:[ \t]*(\S[^\n]*)\n+Lesson:[ \t]*(\S[^\n]*)", re.MULTILINE
+)
 
 
 def parse_decision(report: str) -> str | None:
-    """Return the last decision word in a final report, or None when unparsed."""
-    found = DECISION.findall(report)
-    return {"REJECT": "REJECTED"}.get(found[-1], found[-1]) if found else None
+    """Return the first labeled decision, else the only decision word, else None."""
+    labeled = LABELED.findall(report)
+    found = {
+        {"REJECT": "REJECTED"}.get(word, word)
+        for word in labeled[:1] or DECISION.findall(report)
+    }
+    return found.pop() if len(found) == 1 else None
 
 
 def is_right(decision: str, excess_return: float, band: float = DEFAULT_BAND) -> bool:
