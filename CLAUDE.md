@@ -59,7 +59,7 @@ Every agent directory follows the same layout. When you add or change an agent, 
 
 ### State flow: `data/runs/<run_id>/run.sqlite3`
 
-Shared contracts/lifecycle and `runtime/` (`core`, `store`, `execution`, `memory`, `providers`) own isolation behavior; do not duplicate storage logic in agents. Update specs/001-run-isolation requirements and acceptance before changing behavior; specs 002/003 define inherited hook/debate semantics , spec 005 defines persistent memory and spec 010 outcome-graded reflection memory.
+Shared contracts/lifecycle and `runtime/` (`core`, `store`, `execution`, `memory`, `providers`) own isolation behavior; do not duplicate storage logic in agents. Update specs/001-run-isolation requirements and acceptance before changing behavior; specs 002/003 define inherited hook/debate semantics, spec 005 defines persistent memory and spec 010 outcome-graded reflection memory.
 
 Agents coordinate through their bound transactional `RunStore`:
 
