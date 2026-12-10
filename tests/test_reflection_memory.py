@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 import unittest
 from pathlib import Path
@@ -54,6 +55,23 @@ class ReflectionMemoryTests(unittest.IsolatedAsyncioTestCase):
         memory = Mock()
         SharedDocument(runtime=runtime, memory=memory).store_memory("plan", {})
         memory.add_memory.assert_not_called()
+
+    def test_runs_recorded_before_memory_styles_seed_extract_runs(self) -> None:
+        source = completed_source(self.root, "2026-01-01")
+        with sqlite3.connect(source.context.path("run.sqlite3")) as db:
+            db.execute(
+                "UPDATE run SET config=json_remove(config,'$.memory_style')"
+                " WHERE singleton=1"
+            )
+        runtime = create_run(
+            RunConfig(
+                "AAPL",
+                "2026-02-01",
+                output_root=self.root,
+                **study_options("AAPL", "2026-02-01"),
+            )
+        )
+        self.assertEqual(len(load_seeds(runtime, "trader").sources), 1)
 
     async def test_lessons_are_stored_verbatim_under_their_own_date(self) -> None:
         class LessonAgent:
