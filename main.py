@@ -17,6 +17,7 @@ from runtime.core.context import (
     REPO_ROOT,
     SOURCE_POLICY,
     MemoryMode,
+    MemoryStyle,
     RunConfig,
     contained,
     identifier,
@@ -69,6 +70,7 @@ def recorded_runs(folder: Path) -> list[dict[str, Any]]:
                     json.loads(config).get("dataset_hash"),
                     json.loads(config).get("source_policy"),
                     json.loads(config).get("memory_mode"),
+                    json.loads(config).get("memory_style"),
                 ),
             }
         )
@@ -122,6 +124,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=[mode.value for mode in MemoryMode],
         default=MemoryMode.PERSISTENT.value,
     )
+    parser.add_argument(
+        "--memory-style",
+        choices=[style.value for style in MemoryStyle],
+        default=MemoryStyle.EXTRACT.value,
+    )
     args = parser.parse_args(argv)
     configure_logging()
     dataset_root = args.dataset_root.absolute()
@@ -132,7 +139,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (ContractError, OSError) as error:
         print(f"Dataset refused: {error}")
         return 1
-    dataset = (args.dataset_id, args.dataset_hash, SOURCE_POLICY, args.memory_mode)
+    dataset = (
+        args.dataset_id,
+        args.dataset_hash,
+        SOURCE_POLICY,
+        args.memory_mode,
+        args.memory_style,
+    )
     folders = (
         [output_root, *(p for p in output_root.iterdir() if p.is_dir())]
         if output_root.is_dir()
@@ -140,8 +153,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     if any(run["dataset"] != dataset for f in folders for run in recorded_runs(f)):
         print(
-            f"Output root {output_root} holds runs of another dataset, source policy"
-            " or memory mode"
+            f"Output root {output_root} holds runs of another dataset, source policy,"
+            " memory mode or memory style"
         )
         return 1
     options: RunConfigOptions = {
@@ -149,6 +162,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "dataset_hash": args.dataset_hash,
         "dataset_root": dataset_root,
         "memory_mode": MemoryMode(args.memory_mode),
+        "memory_style": MemoryStyle(args.memory_style),
     }
     dates = [item["date"] for item in manifest["dates"]]
     incomplete = []

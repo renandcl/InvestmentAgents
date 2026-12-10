@@ -305,6 +305,12 @@ class StoreBase:
             raise StateConflict("Debate generation is not active")
         return row
 
+    def record_reflection(self, details: Mapping[str, Any]) -> None:
+        """Commit one graded lesson and its outcome as a run event (spec 010 RM-007)."""
+        with self._transaction(write=True) as db:
+            self._running(db)
+            self._event(db, "reflection", details)
+
     def transition(
         self,
         expected_status: str,

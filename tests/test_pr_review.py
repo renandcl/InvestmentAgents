@@ -67,11 +67,13 @@ class ReviewUnitTests(unittest.TestCase):
                 db.execute("UPDATE run SET status='SUCCEEDED'")
             return SimpleNamespace(run_id=runtime.context.run_id, status="SUCCEEDED")
 
-        def batch(dataset_id, dataset_hash, output="study-runs", memory="OFF"):
+        def batch(
+            dataset_id, dataset_hash, output="study-runs", memory="OFF", style="EXTRACT"
+        ):
             arguments = ["--dataset-id", dataset_id, "--dataset-hash", dataset_hash]
             arguments += ["--dataset-root", str(datasets)]
             arguments += ["--output-root", str(self.root / output)]
-            arguments += ["--memory-mode", memory]
+            arguments += ["--memory-mode", memory, "--memory-style", style]
             with (
                 patch.object(main, "run_analysis", side_effect=analyze),
                 patch("sys.stdout", new_callable=io.StringIO) as output,
@@ -111,6 +113,9 @@ class ReviewUnitTests(unittest.TestCase):
             self.assertEqual(batch("study", digest)[0], 1)
         self.assertEqual(batch("study", digest, memory="PERSISTENT")[0], 1)
         self.assertEqual(calls, [])
+        self.assertEqual(batch("study", digest, "persistent", "PERSISTENT")[0], 0)
+        styles = batch("study", digest, "persistent", "PERSISTENT", "REFLECT")
+        self.assertEqual(styles[0], 1)
 
     def test_report_follows_workflow_with_final_decision_last(self):
         values = self.runtime.store.read_snapshot().values

@@ -1,0 +1,135 @@
+"""Offline acceptance for run-start reflection (spec 010 A4, A5)."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import unittest
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from isolation_helpers import write_dataset
+from test_reflection_memory import offline_worker
+from test_run_store import publish
+
+from runtime.core.context import MemoryStyle, RunConfig
+from runtime.execution.lifecycle import RunRuntime, create_run
+from runtime.store.artifacts import hash_file
+
+DATES = ("2026-01-02", "2026-01-09", "2026-01-16")
+REFLECTION = (
+    "Reasoning.\nSituation: Calm market.\nLesson: Size positions to conviction."
+)
+
+
+def study(root: Path) -> str:
+    datasets = root / "datasets"
+    write_dataset(datasets, "study", [(t, d) for t in ("AAPL", "MSFT") for d in DATES])
+    rows = [
+        {
+            "ticker": ticker,
+            "date": date,
+            "execution_date": date,
+            "execution_close": 100.0,
+            "exit_date": exit_date,
+            "exit_close": close,
+        }
+        for date, exit_date in zip(DATES, DATES[1:])
+        for ticker, close in (("AAPL", 104.0), ("MSFT", 100.0))
+    ]
+    scoring = root / "scoring" / "study" / "scoring.json"
+    scoring.parent.mkdir(parents=True)
+    scoring.write_text(json.dumps(rows), encoding="utf-8")
+    path = datasets / "study" / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["scoring"] = {"scoring.json": hash_file(scoring)}
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    return hash_file(path)
+
+
+class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
+    async def chain(self, first_decision: str) -> list[RunRuntime]:
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        digest = study(root)
+        decisions = iter((first_decision, "HOLD", "SELL"))
+
+        class Root:
+            def __init__(self, *, runtime: RunRuntime) -> None:
+                self.runtime = runtime
+
+            async def invoke_async(self, message: str) -> SimpleNamespace:
+                publish(self.runtime.store, "investment_manager", next(decisions))
+                return SimpleNamespace(stop_reason="end_turn")
+
+        runs = []
+        with (
+            patch("runtime.memory.client.subprocess.Popen", side_effect=offline_worker),
+            patch(
+                "runtime.memory.reflection.complete",
+                AsyncMock(return_value=REFLECTION),
+            ),
+            # The offline worker plants a metadata-free record for other agents.
+            patch.dict(
+                "runtime.memory.reflection.REFLECTING_AGENTS",
+                {"trader": "TRADERS"},
+                clear=True,
+            ),
+        ):
+            for date in DATES:
+                runtime = create_run(
+                    RunConfig(
+                        "AAPL",
+                        date,
+                        output_root=root / "runs",
+                        memory_style=MemoryStyle.REFLECT,
+                        dataset_id="study",
+                        dataset_hash=digest,
+                        dataset_root=root / "datasets",
+                    )
+                )
+                await runtime.execute(Root, "go", "investment_manager_report")
+                runs.append(runtime)
+        return runs
+
+    def reflections(self, runtime: RunRuntime) -> list[dict[str, str]]:
+        with closing(sqlite3.connect(runtime.context.database_path)) as db:
+            rows = db.execute("SELECT details FROM events WHERE kind='reflection'")
+            return [json.loads(row[0]) for row in rows]
+
+    async def test_a_run_reflects_on_the_decision_two_dates_back(self) -> None:
+        first, second, third = await self.chain("Final decision: BUY")
+        self.assertEqual(self.reflections(second), [])
+        events = self.reflections(third)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(
+            (events[0]["date"], events[0]["exit_date"], events[0]["grade"]),
+            ("2026-01-02", "2026-01-09", "right"),
+        )
+        snapshot = json.loads(
+            third.context.path("memory", "trader", "long_term.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(
+            snapshot["memories"],
+            [
+                {
+                    "memory": "AAPL 2026-01-02 | Calm market. | excess +2.00% | right"
+                    " | lesson: Size positions to conviction.",
+                    "analysis_date": "2026-01-02",
+                }
+            ],
+        )
+
+    async def test_an_unparsed_decision_gets_no_lesson(self) -> None:
+        runs = await self.chain("I cannot help with that.")
+        self.assertEqual(self.reflections(runs[2]), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

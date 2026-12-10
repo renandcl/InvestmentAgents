@@ -44,8 +44,9 @@ tickers, agents or output roots, and retroactive reflection on finished runs.
   under `analysis_date = D`, the only metadata a spec 005 snapshot keeps; E and T are
   recorded with the reflection (RM-007). It enters T's snapshot, so later runs inherit
   it through spec 005 lineage. The worker refuses a lesson dated on or after T.
-- RM-007: Reflection reports are committed to T's run store with operation receipts
-  and exported with the run. A failed reflection fails T, like any owned-agent failure.
+- RM-007: Each lesson is committed as a `reflection` event in T's run store with the
+  agent, D, E, decision, excess return, grade and lesson. Reflection runs in its own
+  failure stage before agent construction; a failed reflection fails T.
 
 ## Acceptance
 
