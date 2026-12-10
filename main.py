@@ -129,6 +129,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=[style.value for style in MemoryStyle],
         default=MemoryStyle.EXTRACT.value,
     )
+    parser.add_argument(
+        "--ticker",
+        action="append",
+        help="Run only this manifest ticker's chain; repeat for several.",
+    )
     args = parser.parse_args(argv)
     configure_logging()
     dataset_root = args.dataset_root.absolute()
@@ -164,9 +169,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         "memory_mode": MemoryMode(args.memory_mode),
         "memory_style": MemoryStyle(args.memory_style),
     }
+    tickers = {
+        ticker: key
+        for ticker, key in manifest["tickers"].items()
+        if not args.ticker or ticker in args.ticker
+    }
+    if len(tickers) != len(set(args.ticker or tickers)):
+        print(f"Tickers refused: the manifest has {', '.join(manifest['tickers'])}")
+        return 1
     dates = [item["date"] for item in manifest["dates"]]
     incomplete = []
-    for ticker, key in manifest["tickers"].items():
+    for ticker, key in tickers.items():
         folder = output_root / key
         folder.mkdir(parents=True, exist_ok=True)
         (folder / TICKER_MARKER).write_text(
@@ -174,9 +187,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if not run_chain(ticker, dates, folder, options):
             incomplete.append(ticker)
-    print(
-        f"Batch complete: {len(manifest['tickers']) - len(incomplete)} chains complete"
-    )
+    print(f"Batch complete: {len(tickers) - len(incomplete)} chains complete")
     if incomplete:
         print(f"Incomplete: {', '.join(incomplete)}")
     return 1 if incomplete else 0

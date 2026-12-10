@@ -70,9 +70,15 @@ class ReviewUnitTests(unittest.TestCase):
             return SimpleNamespace(run_id=runtime.context.run_id, status="SUCCEEDED")
 
         def batch(
-            dataset_id, dataset_hash, output="study-runs", memory="OFF", style="EXTRACT"
+            dataset_id,
+            dataset_hash,
+            output="study-runs",
+            memory="OFF",
+            style="EXTRACT",
+            tickers=(),
         ):
             arguments = ["--dataset-id", dataset_id, "--dataset-hash", dataset_hash]
+            arguments += [f"--ticker={ticker}" for ticker in tickers]
             arguments += ["--dataset-root", str(datasets)]
             arguments += ["--output-root", str(self.root / output)]
             arguments += ["--memory-mode", memory, "--memory-style", style]
@@ -121,6 +127,10 @@ class ReviewUnitTests(unittest.TestCase):
         self.assertEqual(batch("study", digest, "persistent", "PERSISTENT")[0], 0)
         styles = batch("study", digest, "persistent", "PERSISTENT", "REFLECT")
         self.assertEqual(styles[0], 1)
+        calls.clear()
+        self.assertEqual(batch("study", digest, "one", tickers=["MSFT"])[0], 0)
+        self.assertEqual(calls, [("MSFT", day) for day in dates])
+        self.assertEqual(batch("study", digest, "one", tickers=["TSLA"])[0], 1)
 
     def test_report_follows_workflow_with_final_decision_last(self):
         values = self.runtime.store.read_snapshot().values
