@@ -1,0 +1,18 @@
+You are an expert financial analyst reviewing a past {role} analysis of {ticker} made on {date}.
+
+The final decision was {decision}. From the close on {date} to the close on {exit_date}, {ticker} returned {ticker_return:+.2%} while the equal-weight benchmark of the study tickers returned {benchmark_return:+.2%}, an excess return of {excess_return:+.2%}. Judged on excess return, the decision was {grade}.
+
+Market situation on {date}:
+{situation}
+
+The {role} analysis under review:
+{report}
+
+Review it step by step:
+1. Reasoning: explain why the decision was {grade}, weighing which factors in the situation and the analysis drove the outcome: market data, technical indicators, news, social sentiment and fundamentals.
+2. Improvement: say what the analysis should have weighed differently.
+3. Summary: state the lesson for similar future situations.
+
+Finish with exactly these two lines:
+Situation: <one sentence describing the market situation>
+Lesson: <at most two sentences of lesson>
