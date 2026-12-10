@@ -80,6 +80,7 @@ class StoreBase:
         }
         safe_config = {
             "memory_mode": config.memory_mode.value,
+            "memory_style": config.memory_style.value,
             "execution_mode": config.execution_mode,
             "memory_request_timeout": config.memory_request_timeout,
             "model_ids": {m.group: m.model_id for m in config.models},

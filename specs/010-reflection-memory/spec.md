@@ -41,8 +41,9 @@ tickers, agents or output roots, and retroactive reflection on finished runs.
   what to change, and for a lesson of at most two sentences.
 - RM-006: Each lesson is stored with `infer=False` as
   `"<ticker> <D> | <situation summary> | excess <x> | <grade> | lesson: <text>"`,
-  with metadata `analysis_date = D`, `exit_date = E` and `reflected_in = T`. It enters
-  T's snapshot, so later runs inherit it through spec 005 lineage.
+  under `analysis_date = D`, the only metadata a spec 005 snapshot keeps; E and T are
+  recorded with the reflection (RM-007). It enters T's snapshot, so later runs inherit
+  it through spec 005 lineage. The worker refuses a lesson dated on or after T.
 - RM-007: Reflection reports are committed to T's run store with operation receipts
   and exported with the run. A failed reflection fails T, like any owned-agent failure.
 
@@ -53,7 +54,7 @@ tickers, agents or output roots, and retroactive reflection on finished runs.
 - A3: Grading: with x = -0.03, BUY is wrong and SELL right; with x = 0.01 and band
   0.02, HOLD is right.
 - A4: In a three-date `REFLECT` chain with offline models, run 3 holds a lesson about
-  date 1 with the RM-006 metadata, run 2 holds none, and no run stores an extract.
+  date 1 under date 1, run 2 holds none, and no run stores an extract.
 - A5: A refused or unparsed source decision produces no lesson and does not fail T.
 - A6: `main.py` refuses an output root that mixes memory styles.
 

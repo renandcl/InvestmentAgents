@@ -109,6 +109,7 @@ def load_seeds(runtime: RunRuntime, agent_id: str) -> MemorySnapshot:
                     raise ContractError("Invalid persistent memory source date")
                 if (
                     config.get("memory_mode") != MemoryMode.PERSISTENT
+                    or config.get("memory_style") != runtime.config.memory_style
                     or config.get("source_policy") != SOURCE_POLICY
                     or identity.get("ticker") != context.ticker
                     or identity.get("current_date", "") >= context.current_date
