@@ -14,6 +14,11 @@ class ReflectionTests(unittest.TestCase):
         self.assertFalse(is_right("REJECTED", 0.05))
         self.assertEqual(parse_decision("Final decision: **REJECT**"), "REJECTED")
         self.assertIsNone(parse_decision("I cannot help with that."))
+        self.assertEqual(
+            parse_decision("Final decision: HOLD\nRisk: a BUY adds concentration."),
+            "HOLD",
+        )
+        self.assertIsNone(parse_decision("BUY looks early; HOLD for now."))
 
     def test_a_lesson_comes_only_from_the_closing_lines(self):
         prompt = render_reflection(
@@ -44,6 +49,8 @@ class ReflectionTests(unittest.TestCase):
         )
         with self.assertRaises(ContractError):
             lesson("No closing lines", "AAPL", "2026-03-06", 0.02, "right")
+        with self.assertRaises(ContractError):
+            lesson("Situation:\nLesson: x", "AAPL", "2026-03-06", 0.02, "right")
 
 
 if __name__ == "__main__":
