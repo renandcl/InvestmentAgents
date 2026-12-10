@@ -13,12 +13,9 @@ DECISION = re.compile(r"\b(BUY|SELL|HOLD|REJECTED|REJECT)\b")
 LABELED = re.compile(
     r"(?i:decision|action|recommendation)\W{0,10}(BUY|SELL|HOLD|REJECTED|REJECT)\b"
 )
-MARK = r"[*_#> \t]*"
-CLOSING = re.compile(
-    rf"^{MARK}Situation[*_]*:{MARK}(\S[^\n]*?){MARK}\n+"
-    rf"{MARK}Lesson[*_]*:{MARK}(\S[^\n]*?){MARK}$",
-    re.MULTILINE,
-)
+PREFIX = r"^[#>*_ \t]*"
+FIELD = r"[*_]*:[*_]*[ \t]*([^\n]*?)[*_ \t]*$"
+CLOSING = re.compile(rf"{PREFIX}Situation{FIELD}\n+{PREFIX}Lesson{FIELD}", re.MULTILINE)
 
 
 def parse_decision(report: str) -> str | None:
@@ -47,7 +44,7 @@ def lesson(
     reflection: str, ticker: str, date: str, excess_return: float, grade: str
 ) -> str:
     match = CLOSING.search(reflection.strip())
-    if match is None:
+    situation, text = match.groups() if match else ("", "")
+    if not situation or not text:
         raise ContractError("Reflection did not end with its situation and lesson")
-    situation, text = match.groups()
     return f"{ticker} {date} | {situation} | excess {excess_return:+.2%} | {grade} | lesson: {text}"

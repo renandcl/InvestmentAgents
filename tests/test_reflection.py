@@ -59,8 +59,15 @@ class ReflectionTests(unittest.TestCase):
         )
         with self.assertRaises(ContractError):
             lesson("No closing lines", "AAPL", "2026-03-06", 0.02, "right")
-        with self.assertRaises(ContractError):
-            lesson("Situation:\nLesson: x", "AAPL", "2026-03-06", 0.02, "right")
+        self.assertIn(
+            "| >5% growth. |",
+            lesson(
+                "Situation: >5% growth.\nLesson: x", "AAPL", "2026-03-06", 0, "right"
+            ),
+        )
+        for closing in ("Situation:\nLesson: x", "**Situation:** x\n**Lesson:**"):
+            with self.assertRaises(ContractError):
+                lesson(closing, "AAPL", "2026-03-06", 0.02, "right")
 
 
 if __name__ == "__main__":
