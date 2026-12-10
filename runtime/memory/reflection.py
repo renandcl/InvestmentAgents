@@ -64,9 +64,17 @@ def source_state(runtime: RunRuntime, date: str) -> dict[str, str] | None:
         if root.name == context.run_id or not database.is_file():
             continue
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-            row = db.execute(
-                "SELECT identity,config,status,finished_at FROM run WHERE singleton=1"
-            ).fetchone()
+            try:
+                row = db.execute(
+                    "SELECT identity,config,status,finished_at FROM run"
+                    " WHERE singleton=1"
+                ).fetchone()
+            except sqlite3.OperationalError as error:
+                if "no such table: run" not in str(error):
+                    raise
+                row = None
+            if row is None:
+                continue  # Interrupted initialization: an uncommitted attempt.
             identity, config = json.loads(row[0]), json.loads(row[1])
             if (
                 row[2] != "SUCCEEDED"

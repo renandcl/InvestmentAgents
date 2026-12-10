@@ -70,7 +70,7 @@ def recorded_runs(folder: Path) -> list[dict[str, Any]]:
                     json.loads(config).get("dataset_hash"),
                     json.loads(config).get("source_policy"),
                     json.loads(config).get("memory_mode"),
-                    json.loads(config).get("memory_style"),
+                    json.loads(config).get("memory_style", MemoryStyle.EXTRACT.value),
                 ),
             }
         )

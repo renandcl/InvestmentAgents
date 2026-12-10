@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 from isolation_helpers import write_dataset
 from test_reflection_memory import offline_worker
@@ -56,6 +57,9 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
         digest = study(root)
+        interrupted = root / "runs" / uuid4().hex / "run.sqlite3"
+        interrupted.parent.mkdir(parents=True)
+        interrupted.write_bytes(b"")
         decisions = iter((first_decision, "HOLD", "SELL"))
 
         class Root:

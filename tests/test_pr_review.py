@@ -3,8 +3,10 @@
 import io
 import json
 import queue
+import sqlite3
 import threading
 import unittest
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -91,6 +93,9 @@ class ReviewUnitTests(unittest.TestCase):
         )
         calls.clear()
         failing.clear()
+        for database in (self.root / "study-runs").glob("*/*/run.sqlite3"):
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("UPDATE run SET config=json_remove(config,'$.memory_style')")
         interrupted = next((self.root / "study-runs").iterdir()) / uuid4().hex
         interrupted.mkdir()
         (interrupted / "run.sqlite3").touch()
