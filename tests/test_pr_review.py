@@ -131,6 +131,10 @@ class ReviewUnitTests(unittest.TestCase):
         self.assertEqual(batch("study", digest, "one", tickers=["MSFT"])[0], 0)
         self.assertEqual(calls, [("MSFT", day) for day in dates])
         self.assertEqual(batch("study", digest, "one", tickers=["TSLA"])[0], 1)
+        claimed = ("study", digest, main.SOURCE_POLICY, "OFF", "REFLECT")
+        self.assertTrue(main.claim_root(self.root / "claimed", claimed))
+        self.assertEqual(batch("study", digest, "claimed", tickers=["MSFT"])[0], 1)
+        self.assertEqual(calls, [("MSFT", day) for day in dates])
 
     def test_report_follows_workflow_with_final_decision_last(self):
         values = self.runtime.store.read_snapshot().values

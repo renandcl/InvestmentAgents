@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sqlite3
+import tempfile
 from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
@@ -111,6 +113,21 @@ def run_chain(
     return True
 
 
+def claim_root(output_root: Path, dataset: tuple[str, ...]) -> bool:
+    """Atomically bind an output root to one batch's settings; True if they match."""
+    output_root.mkdir(parents=True, exist_ok=True)
+    claim = output_root / "batch.json"
+    with tempfile.NamedTemporaryFile("w", dir=output_root, delete=False) as file:
+        json.dump(list(dataset), file)
+    try:
+        os.link(file.name, claim)
+    except FileExistsError:
+        pass
+    finally:
+        os.unlink(file.name)
+    return tuple(json.loads(claim.read_text(encoding="utf-8"))) == dataset
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset-id", required=True)
@@ -151,11 +168,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.memory_mode,
         args.memory_style,
     )
-    folders = (
-        [output_root, *(p for p in output_root.iterdir() if p.is_dir())]
-        if output_root.is_dir()
-        else []
-    )
+    if not claim_root(output_root, dataset):
+        print(f"Output root {output_root} is claimed by other batch settings")
+        return 1
+    folders = [output_root, *(p for p in output_root.iterdir() if p.is_dir())]
     if any(run["dataset"] != dataset for f in folders for run in recorded_runs(f)):
         print(
             f"Output root {output_root} holds runs of another dataset, source policy,"
