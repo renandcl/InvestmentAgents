@@ -47,6 +47,16 @@ class ReflectionTests(unittest.TestCase):
             "AAPL 2026-03-06 | Strong iPhone demand. | excess +2.00% | right"
             " | lesson: Trust demand data.",
         )
+        self.assertEqual(
+            lesson(
+                "**Situation:** Strong iPhone demand.\n**Lesson:** Trust demand data.",
+                "AAPL",
+                "2026-03-06",
+                0.02,
+                "right",
+            ),
+            text,
+        )
         with self.assertRaises(ContractError):
             lesson("No closing lines", "AAPL", "2026-03-06", 0.02, "right")
         with self.assertRaises(ContractError):

@@ -13,8 +13,11 @@ DECISION = re.compile(r"\b(BUY|SELL|HOLD|REJECTED|REJECT)\b")
 LABELED = re.compile(
     r"(?i:decision|action|recommendation)\W{0,10}(BUY|SELL|HOLD|REJECTED|REJECT)\b"
 )
+MARK = r"[*_#> \t]*"
 CLOSING = re.compile(
-    r"^Situation:[ \t]*(\S[^\n]*)\n+Lesson:[ \t]*(\S[^\n]*)", re.MULTILINE
+    rf"^{MARK}Situation[*_]*:{MARK}(\S[^\n]*?){MARK}\n+"
+    rf"{MARK}Lesson[*_]*:{MARK}(\S[^\n]*?){MARK}$",
+    re.MULTILINE,
 )
 
 
