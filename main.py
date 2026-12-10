@@ -23,6 +23,7 @@ from runtime.core.context import (
 )
 from runtime.core.errors import RunExecutionError, StateStoreUnavailable
 from runtime.core.logging import configure_logging
+from runtime.core.telemetry import configure_tracing
 from runtime.execution.lifecycle import create_run
 from runtime.providers.dataset import load_manifest
 
@@ -124,6 +125,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     configure_logging()
+    configure_tracing()
     dataset_root = args.dataset_root.absolute()
     output_root = args.output_root.absolute()
     try:
