@@ -96,6 +96,8 @@ class RunMemory:
         if self.runtime.config.memory_mode == MemoryMode.PERSISTENT:
             prepare_seeds(self.runtime, self.agent_id)
         environment = dict(os.environ)
+        # Mem0 would route its LLM to OpenRouter instead of memory_config's endpoint.
+        environment.pop("OPENROUTER_API_KEY", None)
         environment.update(
             {
                 "INVESTMENT_RUN_ID": self.runtime.context.run_id,

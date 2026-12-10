@@ -38,6 +38,10 @@ class MemoryConfigurationTests(unittest.TestCase):
         self.assertEqual(
             config["llm"]["config"]["openai_base_url"], "https://llm.example/v1"
         )
+        del overrides["MEMORY_EMBEDDING_DIMS"]
+        with patch.dict(os.environ, overrides):
+            native = memory_config(Path("memory"))
+        self.assertIsNone(native["embedder"]["config"]["embedding_dims"])
         self.assertEqual(
             config["embedder"]["config"],
             {

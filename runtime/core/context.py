@@ -37,16 +37,23 @@ def memory_setting(name: str, default: str) -> str:
     return os.environ.get(f"MEMORY_{name}") or default
 
 
+MEMORY_EMBEDDING_MODEL = "qwen3-embedding:0.6b"
+
+
 def memory_llm_model() -> str:
     return memory_setting("MODEL_ID", "qwen3:8b")
 
 
 def memory_embedding_model() -> str:
-    return memory_setting("EMBEDDING_MODEL_ID", "qwen3-embedding:0.6b")
+    return memory_setting("EMBEDDING_MODEL_ID", MEMORY_EMBEDDING_MODEL)
 
 
-def memory_embedding_dims() -> int:
-    return int(memory_setting("EMBEDDING_DIMS", "1024"))
+def memory_embedding_dims() -> int | None:
+    """Requested size; None keeps a custom model's native size (no `dimensions` sent)."""
+    dims = os.environ.get("MEMORY_EMBEDDING_DIMS")
+    if dims:
+        return int(dims)
+    return 1024 if memory_embedding_model() == MEMORY_EMBEDDING_MODEL else None
 
 
 MODEL_MAX_RETRIES = 6
