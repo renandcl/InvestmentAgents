@@ -5,9 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import sqlite3
-import tempfile
 from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
@@ -115,17 +113,14 @@ def run_chain(
 
 def claim_root(output_root: Path, dataset: tuple[str, ...]) -> bool:
     """Atomically bind an output root to one batch's settings; True if they match."""
-    output_root.mkdir(parents=True, exist_ok=True)
-    claim = output_root / "batch.json"
-    with tempfile.NamedTemporaryFile("w", dir=output_root, delete=False) as file:
-        json.dump(list(dataset), file)
-    try:
-        os.link(file.name, claim)
-    except FileExistsError:
-        pass
-    finally:
-        os.unlink(file.name)
-    return tuple(json.loads(claim.read_text(encoding="utf-8"))) == dataset
+    with closing(sqlite3.connect(output_root / "batch.sqlite3", timeout=30)) as db, db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS batch"
+            " (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), settings TEXT)"
+        )
+        db.execute("INSERT OR IGNORE INTO batch VALUES (1, ?)", [json.dumps(dataset)])
+        (settings,) = db.execute("SELECT settings FROM batch").fetchone()
+    return tuple(json.loads(settings)) == dataset
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -152,6 +147,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Run only this manifest ticker's chain; repeat for several.",
     )
     args = parser.parse_args(argv)
+    if (
+        args.memory_style == MemoryStyle.REFLECT
+        and args.memory_mode != MemoryMode.PERSISTENT
+    ):
+        parser.error("--memory-style REFLECT requires --memory-mode PERSISTENT")
     configure_logging()
     dataset_root = args.dataset_root.absolute()
     output_root = args.output_root.absolute()
@@ -161,30 +161,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (ContractError, OSError) as error:
         print(f"Dataset refused: {error}")
         return 1
-    dataset = (
-        args.dataset_id,
-        args.dataset_hash,
-        SOURCE_POLICY,
-        args.memory_mode,
-        args.memory_style,
-    )
-    if not claim_root(output_root, dataset):
-        print(f"Output root {output_root} is claimed by other batch settings")
-        return 1
-    folders = [output_root, *(p for p in output_root.iterdir() if p.is_dir())]
-    if any(run["dataset"] != dataset for f in folders for run in recorded_runs(f)):
-        print(
-            f"Output root {output_root} holds runs of another dataset, source policy,"
-            " memory mode or memory style"
-        )
-        return 1
-    options: RunConfigOptions = {
-        "dataset_id": args.dataset_id,
-        "dataset_hash": args.dataset_hash,
-        "dataset_root": dataset_root,
-        "memory_mode": MemoryMode(args.memory_mode),
-        "memory_style": MemoryStyle(args.memory_style),
-    }
     tickers = {
         ticker: key
         for ticker, key in manifest["tickers"].items()
@@ -193,6 +169,35 @@ def main(argv: Sequence[str] | None = None) -> int:
     if len(tickers) != len(set(args.ticker or tickers)):
         print(f"Tickers refused: the manifest has {', '.join(manifest['tickers'])}")
         return 1
+    dataset = (
+        args.dataset_id,
+        args.dataset_hash,
+        SOURCE_POLICY,
+        args.memory_mode,
+        args.memory_style,
+    )
+    folders = (
+        [output_root, *(p for p in output_root.iterdir() if p.is_dir())]
+        if output_root.is_dir()
+        else []
+    )
+    if any(run["dataset"] != dataset for f in folders for run in recorded_runs(f)):
+        print(
+            f"Output root {output_root} holds runs of another dataset, source policy,"
+            " memory mode or memory style"
+        )
+        return 1
+    output_root.mkdir(parents=True, exist_ok=True)
+    if not claim_root(output_root, dataset):
+        print(f"Output root {output_root} is claimed by other batch settings")
+        return 1
+    options: RunConfigOptions = {
+        "dataset_id": args.dataset_id,
+        "dataset_hash": args.dataset_hash,
+        "dataset_root": dataset_root,
+        "memory_mode": MemoryMode(args.memory_mode),
+        "memory_style": MemoryStyle(args.memory_style),
+    }
     dates = [item["date"] for item in manifest["dates"]]
     incomplete = []
     for ticker, key in tickers.items():
