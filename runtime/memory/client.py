@@ -13,10 +13,13 @@ from typing import TYPE_CHECKING, Any
 
 from agents.hooks.contracts import MAX_MEMORY_MATCHES, ContractError
 from runtime.core.context import (
-    MEMORY_EMBEDDING_MODEL,
+    OLLAMA_URL,
     REPO_ROOT,
     MemoryMode,
+    memory_embedding_dims,
+    memory_embedding_model,
     memory_llm_model,
+    memory_setting,
 )
 from runtime.core.errors import RunContextMismatch
 from runtime.memory.snapshots import prepare_seeds
@@ -57,19 +60,19 @@ def memory_config(root: Path) -> dict[str, Any]:
             "config": {
                 "model": memory_llm_model(),
                 "max_tokens": MEMORY_LLM_MAX_TOKENS,
-                "openai_base_url": "http://localhost:11434/v1",
-                "api_key": "ollama",  # pragma: allowlist secret
+                "openai_base_url": memory_setting("BASE_URL", OLLAMA_URL),
+                "api_key": memory_setting("API_KEY", "ollama"),
             },
-        },  # pragma: allowlist secret
+        },
         "embedder": {
             "provider": "openai",
             "config": {
-                "model": MEMORY_EMBEDDING_MODEL,
-                "openai_base_url": "http://localhost:11434/v1",
-                "api_key": "ollama",  # pragma: allowlist secret
-                "embedding_dims": 1024,
+                "model": memory_embedding_model(),
+                "openai_base_url": memory_setting("EMBEDDING_BASE_URL", OLLAMA_URL),
+                "api_key": memory_setting("EMBEDDING_API_KEY", "ollama"),
+                "embedding_dims": memory_embedding_dims(),
             },
-        },  # pragma: allowlist secret
+        },
     }
 
 

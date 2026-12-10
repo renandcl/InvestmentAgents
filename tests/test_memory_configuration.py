@@ -27,6 +27,26 @@ class MemoryConfigurationTests(unittest.TestCase):
         self.assertEqual(config["llm"]["config"]["model"], "gpt-oss:120b-cloud")
         self.assertEqual(config["llm"]["config"]["max_tokens"], 8000)
         self.assertEqual(config["embedder"]["config"]["model"], "qwen3-embedding:0.6b")
+        overrides = {
+            "MEMORY_BASE_URL": "https://llm.example/v1",
+            "MEMORY_EMBEDDING_BASE_URL": "https://embed.example/v1",
+            "MEMORY_EMBEDDING_MODEL_ID": "text-embedding-3-small",
+            "MEMORY_EMBEDDING_DIMS": "1536",
+        }
+        with patch.dict(os.environ, overrides):
+            config = memory_config(Path("memory"))
+        self.assertEqual(
+            config["llm"]["config"]["openai_base_url"], "https://llm.example/v1"
+        )
+        self.assertEqual(
+            config["embedder"]["config"],
+            {
+                "model": "text-embedding-3-small",
+                "openai_base_url": "https://embed.example/v1",
+                "api_key": "ollama",  # pragma: allowlist secret
+                "embedding_dims": 1536,
+            },
+        )
 
     def test_memory_queries_use_entity_filters_and_top_k(self):
         with TemporaryDirectory() as tmp:
