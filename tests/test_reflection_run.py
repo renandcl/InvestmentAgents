@@ -67,6 +67,7 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
                 self.runtime = runtime
 
             async def invoke_async(self, message: str) -> SimpleNamespace:
+                publish(self.runtime.store, "trader", "Plan")
                 publish(self.runtime.store, "investment_manager", next(decisions))
                 return SimpleNamespace(stop_reason="end_turn")
 
@@ -80,7 +81,7 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
             # The offline worker plants a metadata-free record for other agents.
             patch.dict(
                 "runtime.memory.reflection.REFLECTING_AGENTS",
-                {"trader": "TRADERS"},
+                {"trader": "TRADERS", "risk_manager": "RISK_MANAGERS"},
                 clear=True,
             ),
         ):

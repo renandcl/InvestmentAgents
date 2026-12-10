@@ -39,7 +39,8 @@ tickers, agents or output roots, and retroactive reflection on finished runs.
   reflection template validated against contract bindings. Its inputs are the agent's
   committed report for D, the four analyst reports for D, the final decision, r, b, x
   and the grade. It asks whether the call was right, which factors drove the outcome,
-  what to change, and for a lesson of at most two sentences.
+  what to change, and for a lesson of at most two sentences. An agent with no
+  committed report for D does not reflect.
 - RM-006: Each lesson is stored with `infer=False` as
   `"<ticker> <D> | <situation summary> | excess <x> | <grade> | lesson: <text>"`,
   under `analysis_date = D`, the only metadata a spec 005 snapshot keeps; E and T are

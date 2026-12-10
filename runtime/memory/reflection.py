@@ -117,6 +117,9 @@ async def reflect(runtime: RunRuntime) -> None:
         if key.endswith("_report")
     )
     for agent_id, group in REFLECTING_AGENTS.items():
+        report = state.get(AGENT_SPECS[agent_id].output_keys[0])
+        if not report:
+            continue  # The agent did not run for D: nothing to reflect on.
         prompt = render_reflection(
             role=agent_id.replace("_", " "),
             ticker=ticker,
@@ -128,7 +131,7 @@ async def reflect(runtime: RunRuntime) -> None:
             excess_return=outcome.excess_return,
             grade=grade,
             situation=situation,
-            report=state.get(AGENT_SPECS[agent_id].output_keys[0]),
+            report=report,
         )
         text = lesson(
             await complete(runtime.config.model_for(group), prompt),
