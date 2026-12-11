@@ -32,7 +32,8 @@ tickers, agents or output roots, and retroactive reflection on finished runs.
   The ticker return is r = exit close / execution close - 1. The benchmark b is the
   equal-weight mean of r over the dataset's tickers for the same date. Excess return
   x = r - b. BUY is right when x > 0, SELL when x < 0, HOLD and REJECTED when |x| is at
-  most the band (default 0.02, configurable). The decision is the first labeled
+  most the band (default 0.02, configurable: 2 percentage points of excess return over
+  the one-week holding period, a design choice rather than a literature value). The decision is the first labeled
   decision/action/recommendation in the final report, else its only decision word;
   refused, unparsed or ambiguous decisions get no lesson.
 - RM-005: Before seeding, T calls each memory agent's group model once with a

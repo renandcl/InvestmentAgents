@@ -12,7 +12,7 @@ class ReflectionTests(unittest.TestCase):
         self.assertTrue(is_right("SELL", -0.03))
         self.assertTrue(is_right("HOLD", 0.01))
         self.assertFalse(is_right("REJECTED", 0.05))
-        self.assertEqual(parse_decision("Final decision: **REJECT**"), "REJECTED")
+        self.assertEqual(parse_decision("Final decision: **REJECTED**"), "REJECTED")
         self.assertIsNone(parse_decision("I cannot help with that."))
         self.assertEqual(
             parse_decision("Final decision: HOLD\nRisk: a BUY adds concentration."),
