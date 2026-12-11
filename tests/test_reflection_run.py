@@ -52,7 +52,11 @@ def study(root: Path) -> str:
 
 
 class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
-    async def chain(self, first_decision: str) -> list[RunRuntime]:
+    async def chain(
+        self,
+        first_decision: str,
+        replies: tuple[str, ...] = ("No closing lines.", REFLECTION),
+    ) -> list[RunRuntime]:
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
@@ -81,7 +85,7 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
             patch("runtime.memory.client.subprocess.Popen", side_effect=offline_worker),
             patch(
                 "runtime.memory.reflection.complete",
-                AsyncMock(return_value=REFLECTION),
+                AsyncMock(side_effect=replies),
             ),
             # The offline worker plants a metadata-free record for other agents.
             patch.dict(
@@ -125,6 +129,7 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
             (events[0]["date"], events[0]["exit_date"], events[0]["grade"]),
             ("2026-01-02", "2026-01-09", "right"),
         )
+        self.assertEqual(events[0]["reply"], REFLECTION)  # after one malformed reply
         snapshot = json.loads(
             third.context.path("memory", "trader", "long_term.json").read_text(
                 encoding="utf-8"
@@ -140,6 +145,12 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
                 }
             ],
         )
+
+    async def test_two_malformed_reflections_skip_the_lesson(self) -> None:
+        runs = await self.chain("Final decision: BUY", ("No closing lines.",) * 2)
+        events = self.reflections(runs[2])
+        self.assertEqual([event["lesson"] for event in events], [None])
+        self.assertEqual(runs[2].store.status(), "SUCCEEDED")
 
     async def test_an_unparsed_decision_gets_no_lesson(self) -> None:
         runs = await self.chain("I cannot help with that.")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 from contextlib import closing
@@ -10,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from openai import AsyncOpenAI
 
+from agents.hooks.contracts import ContractError
 from agents.hooks.reflection import (
     is_right,
     lesson,
@@ -24,6 +26,9 @@ from runtime.providers.outcomes import load_outcome
 if TYPE_CHECKING:
     from runtime.core.context import ModelSettings
     from runtime.execution.lifecycle import RunRuntime
+
+LOGGER = logging.getLogger(__name__)
+REFLECTION_ATTEMPTS = 2
 
 REFLECTING_AGENTS = {
     "bull_researcher": "RESEARCHERS",
@@ -135,14 +140,21 @@ async def reflect(runtime: RunRuntime) -> None:
             situation=situation,
             report=report,
         )
-        text = lesson(
-            await complete(runtime.config.model_for(group), prompt),
-            ticker,
-            date,
-            outcome.excess_return,
-            grade,
-        )
-        runtime.memory_for(agent_id).add_lesson(text, ticker, date)
+        text = None
+        for attempt in range(1, REFLECTION_ATTEMPTS + 1):
+            reply = await complete(runtime.config.model_for(group), prompt)
+            try:
+                text = lesson(reply, ticker, date, outcome.excess_return, grade)
+                break
+            except ContractError:
+                LOGGER.warning(
+                    "%s reflection attempt %d lacks its closing lines; reply: %r",
+                    agent_id,
+                    attempt,
+                    reply,
+                )
+        if text is not None:
+            runtime.memory_for(agent_id).add_lesson(text, ticker, date)
         runtime.store.record_reflection(
             {
                 "agent_id": agent_id,
@@ -152,5 +164,6 @@ async def reflect(runtime: RunRuntime) -> None:
                 "excess_return": outcome.excess_return,
                 "grade": grade,
                 "lesson": text,
+                "reply": reply,
             }
         )
