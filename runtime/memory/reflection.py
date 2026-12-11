@@ -80,6 +80,7 @@ def source_state(runtime: RunRuntime, date: str) -> dict[str, str] | None:
                 row[2] != "SUCCEEDED"
                 or config.get("memory_mode") != MemoryMode.PERSISTENT
                 or config.get("memory_style") != MemoryStyle.REFLECT
+                or config.get("dataset_hash") != runtime.dataset.dataset_hash
                 or identity["ticker"] != context.ticker
                 or identity["current_date"] != date
                 or row[3] > context.created_at
@@ -87,7 +88,8 @@ def source_state(runtime: RunRuntime, date: str) -> dict[str, str] | None:
             ):
                 continue
             values = dict(db.execute("SELECT key,value FROM state").fetchall())
-            found = (row[3], values)
+            if values.get("investment_manager_report"):
+                found = (row[3], values)
     return found[1] if found else None
 
 
@@ -106,7 +108,7 @@ async def reflect(runtime: RunRuntime) -> None:
     outcome = load_outcome(
         runtime.dataset.dataset_dir,
         runtime.dataset.dataset_hash,
-        ticker,
+        runtime.dataset.ticker,
         date,
         runtime.context.current_date,
     )

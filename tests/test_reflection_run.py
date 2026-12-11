@@ -71,6 +71,11 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
                 publish(self.runtime.store, "investment_manager", next(decisions))
                 return SimpleNamespace(stop_reason="end_turn")
 
+        class TraderOnly(Root):
+            async def invoke_async(self, message: str) -> SimpleNamespace:
+                publish(self.runtime.store, "trader", "Plan")
+                return SimpleNamespace(stop_reason="end_turn")
+
         runs = []
         with (
             patch("runtime.memory.client.subprocess.Popen", side_effect=offline_worker),
@@ -85,10 +90,13 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
                 clear=True,
             ),
         ):
-            for date in DATES:
+            # A later trader-only run for the first date; a lowercase chain.
+            plan = [(DATES[0], "aapl", Root), (DATES[0], "aapl", TraderOnly)]
+            plan += [(DATES[1], "aapl", Root), (DATES[2], "aapl", Root)]
+            for date, ticker, factory in plan:
                 runtime = create_run(
                     RunConfig(
-                        "AAPL",
+                        ticker,
                         date,
                         output_root=root / "runs",
                         memory_style=MemoryStyle.REFLECT,
@@ -97,8 +105,10 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
                         dataset_root=root / "datasets",
                     )
                 )
-                await runtime.execute(Root, "go", "investment_manager_report")
-                runs.append(runtime)
+                key = "trader_report" if factory is TraderOnly else None
+                await runtime.execute(factory, "go", key or "investment_manager_report")
+                if factory is Root:
+                    runs.append(runtime)
         return runs
 
     def reflections(self, runtime: RunRuntime) -> list[dict[str, str]]:
@@ -124,7 +134,7 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
             snapshot["memories"],
             [
                 {
-                    "memory": "AAPL 2026-01-02 | Calm market. | excess +2.00% | right"
+                    "memory": "aapl 2026-01-02 | Calm market. | excess +2.00% | right"
                     " | lesson: Size positions to conviction.",
                     "analysis_date": "2026-01-02",
                 }
