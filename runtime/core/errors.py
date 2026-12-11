@@ -74,6 +74,7 @@ class SafeError:
             raise ContractError("Invalid failure invocation")
         if self.stage not in {
             "allocation",
+            "reflection",
             "construction",
             "invocation",
             "cleanup",

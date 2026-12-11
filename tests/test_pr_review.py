@@ -3,8 +3,10 @@
 import io
 import json
 import queue
+import sqlite3
 import threading
 import unittest
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -67,11 +69,19 @@ class ReviewUnitTests(unittest.TestCase):
                 db.execute("UPDATE run SET status='SUCCEEDED'")
             return SimpleNamespace(run_id=runtime.context.run_id, status="SUCCEEDED")
 
-        def batch(dataset_id, dataset_hash, output="study-runs", memory="OFF"):
+        def batch(
+            dataset_id,
+            dataset_hash,
+            output="study-runs",
+            memory="OFF",
+            style="EXTRACT",
+            tickers=(),
+        ):
             arguments = ["--dataset-id", dataset_id, "--dataset-hash", dataset_hash]
+            arguments += [f"--ticker={ticker}" for ticker in tickers]
             arguments += ["--dataset-root", str(datasets)]
             arguments += ["--output-root", str(self.root / output)]
-            arguments += ["--memory-mode", memory]
+            arguments += ["--memory-mode", memory, "--memory-style", style]
             with (
                 patch.object(main, "run_analysis", side_effect=analyze),
                 patch("sys.stdout", new_callable=io.StringIO) as output,
@@ -89,6 +99,9 @@ class ReviewUnitTests(unittest.TestCase):
         )
         calls.clear()
         failing.clear()
+        for database in (self.root / "study-runs").glob("*/*/run.sqlite3"):
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("UPDATE run SET config=json_remove(config,'$.memory_style')")
         interrupted = next((self.root / "study-runs").iterdir()) / uuid4().hex
         interrupted.mkdir()
         (interrupted / "run.sqlite3").touch()
@@ -111,6 +124,20 @@ class ReviewUnitTests(unittest.TestCase):
             self.assertEqual(batch("study", digest)[0], 1)
         self.assertEqual(batch("study", digest, memory="PERSISTENT")[0], 1)
         self.assertEqual(calls, [])
+        self.assertEqual(batch("study", digest, "persistent", "PERSISTENT")[0], 0)
+        (self.root / "persistent" / "batch.sqlite3").unlink()
+        styles = batch("study", digest, "persistent", "PERSISTENT", "REFLECT")
+        self.assertEqual(styles[0], 1)
+        self.assertEqual(batch("study", digest, "persistent", "PERSISTENT")[0], 0)
+        calls.clear()
+        self.assertEqual(batch("study", digest, "one", tickers=["MSFT"])[0], 0)
+        self.assertEqual(calls, [("MSFT", day) for day in dates])
+        self.assertEqual(batch("study", digest, "one", tickers=["TSLA"])[0], 1)
+        claimed = ("study", digest, main.SOURCE_POLICY, "OFF", "REFLECT")
+        (self.root / "claimed").mkdir()
+        self.assertTrue(main.claim_root(self.root / "claimed", claimed))
+        self.assertEqual(batch("study", digest, "claimed", tickers=["MSFT"])[0], 1)
+        self.assertEqual(calls, [("MSFT", day) for day in dates])
 
     def test_report_follows_workflow_with_final_decision_last(self):
         values = self.runtime.store.read_snapshot().values

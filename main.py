@@ -17,6 +17,7 @@ from runtime.core.context import (
     REPO_ROOT,
     SOURCE_POLICY,
     MemoryMode,
+    MemoryStyle,
     RunConfig,
     contained,
     identifier,
@@ -70,6 +71,7 @@ def recorded_runs(folder: Path) -> list[dict[str, Any]]:
                     json.loads(config).get("dataset_hash"),
                     json.loads(config).get("source_policy"),
                     json.loads(config).get("memory_mode"),
+                    json.loads(config).get("memory_style", MemoryStyle.EXTRACT.value),
                 ),
             }
         )
@@ -110,6 +112,18 @@ def run_chain(
     return True
 
 
+def claim_root(output_root: Path, dataset: tuple[str, ...]) -> bool:
+    """Atomically bind an output root to one batch's settings; True if they match."""
+    with closing(sqlite3.connect(output_root / "batch.sqlite3", timeout=30)) as db, db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS batch"
+            " (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), settings TEXT)"
+        )
+        db.execute("INSERT OR IGNORE INTO batch VALUES (1, ?)", [json.dumps(dataset)])
+        (settings,) = db.execute("SELECT settings FROM batch").fetchone()
+    return tuple(json.loads(settings)) == dataset
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset-id", required=True)
@@ -123,7 +137,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=[mode.value for mode in MemoryMode],
         default=MemoryMode.PERSISTENT.value,
     )
+    parser.add_argument(
+        "--memory-style",
+        choices=[style.value for style in MemoryStyle],
+        default=MemoryStyle.EXTRACT.value,
+    )
+    parser.add_argument(
+        "--ticker",
+        action="append",
+        help="Run only this manifest ticker's chain; repeat for several.",
+    )
     args = parser.parse_args(argv)
+    if (
+        args.memory_style == MemoryStyle.REFLECT
+        and args.memory_mode != MemoryMode.PERSISTENT
+    ):
+        parser.error("--memory-style REFLECT requires --memory-mode PERSISTENT")
     configure_logging()
     configure_tracing()
     dataset_root = args.dataset_root.absolute()
@@ -134,7 +163,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (ContractError, OSError) as error:
         print(f"Dataset refused: {error}")
         return 1
-    dataset = (args.dataset_id, args.dataset_hash, SOURCE_POLICY, args.memory_mode)
+    tickers = {
+        ticker: key
+        for ticker, key in manifest["tickers"].items()
+        if not args.ticker or ticker in args.ticker
+    }
+    if len(tickers) != len(set(args.ticker or tickers)):
+        print(f"Tickers refused: the manifest has {', '.join(manifest['tickers'])}")
+        return 1
+    dataset = (
+        args.dataset_id,
+        args.dataset_hash,
+        SOURCE_POLICY,
+        args.memory_mode,
+        args.memory_style,
+    )
     folders = (
         [output_root, *(p for p in output_root.iterdir() if p.is_dir())]
         if output_root.is_dir()
@@ -142,19 +185,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     if any(run["dataset"] != dataset for f in folders for run in recorded_runs(f)):
         print(
-            f"Output root {output_root} holds runs of another dataset, source policy"
-            " or memory mode"
+            f"Output root {output_root} holds runs of another dataset, source policy,"
+            " memory mode or memory style"
         )
+        return 1
+    output_root.mkdir(parents=True, exist_ok=True)
+    if not claim_root(output_root, dataset):
+        print(f"Output root {output_root} is claimed by other batch settings")
         return 1
     options: RunConfigOptions = {
         "dataset_id": args.dataset_id,
         "dataset_hash": args.dataset_hash,
         "dataset_root": dataset_root,
         "memory_mode": MemoryMode(args.memory_mode),
+        "memory_style": MemoryStyle(args.memory_style),
     }
     dates = [item["date"] for item in manifest["dates"]]
     incomplete = []
-    for ticker, key in manifest["tickers"].items():
+    for ticker, key in tickers.items():
         folder = output_root / key
         folder.mkdir(parents=True, exist_ok=True)
         (folder / TICKER_MARKER).write_text(
@@ -162,9 +210,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if not run_chain(ticker, dates, folder, options):
             incomplete.append(ticker)
-    print(
-        f"Batch complete: {len(manifest['tickers']) - len(incomplete)} chains complete"
-    )
+    print(f"Batch complete: {len(tickers) - len(incomplete)} chains complete")
     if incomplete:
         print(f"Incomplete: {', '.join(incomplete)}")
     return 1 if incomplete else 0

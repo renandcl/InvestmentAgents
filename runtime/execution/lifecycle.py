@@ -21,6 +21,7 @@ from runtime.core.errors import (
 from runtime.core.types import RunResult
 from runtime.execution.resources import ResourceRegistry
 from runtime.memory.client import create_memory
+from runtime.memory.reflection import reflect
 from runtime.memory.snapshots import snapshot_artifacts
 from runtime.providers.dataset import resolve_copy
 from runtime.store import RunStore
@@ -140,6 +141,9 @@ class RunRuntime:
         warnings = []
         try:
             refresh_manifest(self.store)
+            stage = "reflection"
+            await reflect(self)
+            stage = "construction"
             agent = agent_factory(runtime=self)
             stage = "invocation"
             result = await agent.invoke_async(message)

@@ -1,0 +1,154 @@
+"""Run-start reflection on the decision whose outcome just became public (spec 010)."""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from contextlib import closing
+from typing import TYPE_CHECKING
+
+from openai import AsyncOpenAI
+
+from agents.hooks.reflection import (
+    is_right,
+    lesson,
+    parse_decision,
+    render_reflection,
+)
+from agents.hooks.specs import AGENT_SPECS, SITUATION
+from runtime.core.context import MemoryMode, MemoryStyle, contained, validate_run_id
+from runtime.providers.dataset import load_manifest
+from runtime.providers.outcomes import load_outcome
+
+if TYPE_CHECKING:
+    from runtime.core.context import ModelSettings
+    from runtime.execution.lifecycle import RunRuntime
+
+REFLECTING_AGENTS = {
+    "bull_researcher": "RESEARCHERS",
+    "bear_researcher": "RESEARCHERS",
+    "research_manager": "RESEARCHERS",
+    "trader": "TRADERS",
+    "risk_manager": "RISK_MANAGERS",
+}
+THINKING = re.compile(r"<think>.*?</think>", re.DOTALL)
+
+
+async def complete(settings: ModelSettings, prompt: str) -> str:
+    async with AsyncOpenAI(**settings.client_args) as client:
+        response = await client.chat.completions.create(
+            model=settings.model_id, messages=[{"role": "user", "content": prompt}]
+        )
+    return THINKING.sub("", response.choices[0].message.content or "")
+
+
+def source_date(runtime: RunRuntime) -> str | None:
+    """The study date two dates back, whose exit close the run's cutoff admits."""
+    manifest = load_manifest(runtime.dataset.dataset_dir, runtime.dataset.dataset_hash)
+    dates = [item["date"] for item in manifest["dates"]]
+    index = dates.index(runtime.context.current_date)
+    return dates[index - 2] if index >= 2 else None
+
+
+def source_state(runtime: RunRuntime, date: str) -> dict[str, str] | None:
+    """Final state of the eligible REFLECT run for `date` (spec 005 PM-003 rules)."""
+    context = runtime.context
+    found: tuple[str, dict[str, str]] | None = None
+    for root in sorted(context.output_root.iterdir()):
+        try:
+            validate_run_id(root.name)
+        except ValueError:
+            continue
+        database = contained(context.output_root, root.name, "run.sqlite3")
+        if root.name == context.run_id or not database.is_file():
+            continue
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            try:
+                row = db.execute(
+                    "SELECT identity,config,status,finished_at FROM run"
+                    " WHERE singleton=1"
+                ).fetchone()
+            except sqlite3.OperationalError as error:
+                if "no such table: run" not in str(error):
+                    raise
+                row = None
+            if row is None:
+                continue  # Interrupted initialization: an uncommitted attempt.
+            identity, config = json.loads(row[0]), json.loads(row[1])
+            if (
+                row[2] != "SUCCEEDED"
+                or config.get("memory_mode") != MemoryMode.PERSISTENT
+                or config.get("memory_style") != MemoryStyle.REFLECT
+                or identity["ticker"] != context.ticker
+                or identity["current_date"] != date
+                or row[3] > context.created_at
+                or (found and found[0] > row[3])
+            ):
+                continue
+            values = dict(db.execute("SELECT key,value FROM state").fetchall())
+            found = (row[3], values)
+    return found[1] if found else None
+
+
+async def reflect(runtime: RunRuntime) -> None:
+    """Grade the source decision and store one lesson per memory agent."""
+    if runtime.config.memory_style != MemoryStyle.REFLECT:
+        return
+    date = source_date(runtime)
+    state = source_state(runtime, date) if date else None
+    decision = (
+        parse_decision(state.get("investment_manager_report") or "") if state else None
+    )
+    if decision is None:
+        return
+    ticker = runtime.context.ticker
+    outcome = load_outcome(
+        runtime.dataset.dataset_dir,
+        runtime.dataset.dataset_hash,
+        ticker,
+        date,
+        runtime.context.current_date,
+    )
+    grade = "right" if is_right(decision, outcome.excess_return) else "wrong"
+    situation = "\n\n".join(
+        f"{label}: {state.get(key)}"
+        for label, key in SITUATION
+        if key.endswith("_report")
+    )
+    for agent_id, group in REFLECTING_AGENTS.items():
+        report = state.get(AGENT_SPECS[agent_id].output_keys[0])
+        if not report:
+            continue  # The agent did not run for D: nothing to reflect on.
+        prompt = render_reflection(
+            role=agent_id.replace("_", " "),
+            ticker=ticker,
+            date=date,
+            exit_date=outcome.exit_date,
+            decision=decision,
+            ticker_return=outcome.ticker_return,
+            benchmark_return=outcome.benchmark_return,
+            excess_return=outcome.excess_return,
+            grade=grade,
+            situation=situation,
+            report=report,
+        )
+        text = lesson(
+            await complete(runtime.config.model_for(group), prompt),
+            ticker,
+            date,
+            outcome.excess_return,
+            grade,
+        )
+        runtime.memory_for(agent_id).add_lesson(text, ticker, date)
+        runtime.store.record_reflection(
+            {
+                "agent_id": agent_id,
+                "date": date,
+                "exit_date": outcome.exit_date,
+                "decision": decision,
+                "excess_return": outcome.excess_return,
+                "grade": grade,
+                "lesson": text,
+            }
+        )
