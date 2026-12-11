@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 
 from isolation_helpers import new_runtime
 
-from runtime.memory.client import memory_config
+from runtime.memory.client import embedding_input, memory_config
 from runtime.memory.snapshots import SEARCH_CANDIDATES
 from runtime.memory.worker import serve
 
@@ -45,6 +45,8 @@ class MemoryConfigurationTests(unittest.TestCase):
         }
         with patch.dict(os.environ, bedrock):
             titan = memory_config(Path("memory"))["embedder"]
+            self.assertEqual(len(embedding_input("x" * 60_000)), 16_000)
+        self.assertEqual(len(embedding_input("x" * 60_000)), 60_000)
         self.assertEqual(
             titan,
             {

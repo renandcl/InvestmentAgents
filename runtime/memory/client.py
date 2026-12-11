@@ -68,6 +68,17 @@ def memory_config(root: Path) -> dict[str, Any]:
     }
 
 
+# Titan V2 rejects input over 8,192 tokens or 50,000 characters (Ollama truncates).
+BEDROCK_EMBEDDING_CHARS = 16_000
+
+
+def embedding_input(text: str) -> str:
+    """Bound a search query so a Bedrock embedder accepts it; keeps the head."""
+    if memory_setting("EMBEDDING_PROVIDER", "openai") == "aws_bedrock":
+        return text[:BEDROCK_EMBEDDING_CHARS]
+    return text
+
+
 def embedder_config() -> dict[str, Any]:
     """OpenAI-compatible embedder, or Bedrock (e.g. Titan V2) via boto3 credentials."""
     provider = memory_setting("EMBEDDING_PROVIDER", "openai")
