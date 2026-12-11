@@ -38,6 +38,24 @@ class MemoryConfigurationTests(unittest.TestCase):
         self.assertEqual(
             config["llm"]["config"]["openai_base_url"], "https://llm.example/v1"
         )
+        bedrock = {
+            "MEMORY_EMBEDDING_PROVIDER": "aws_bedrock",
+            "MEMORY_EMBEDDING_MODEL_ID": "amazon.titan-embed-text-v2:0",
+            "MEMORY_EMBEDDING_REGION": "us-east-2",
+        }
+        with patch.dict(os.environ, bedrock):
+            titan = memory_config(Path("memory"))["embedder"]
+        self.assertEqual(
+            titan,
+            {
+                "provider": "aws_bedrock",
+                "config": {
+                    "model": "amazon.titan-embed-text-v2:0",
+                    "embedding_dims": None,
+                    "aws_region": "us-east-2",
+                },
+            },
+        )
         del overrides["MEMORY_EMBEDDING_DIMS"]
         with patch.dict(os.environ, overrides):
             native = memory_config(Path("memory"))

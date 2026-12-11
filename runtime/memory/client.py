@@ -64,16 +64,23 @@ def memory_config(root: Path) -> dict[str, Any]:
                 "api_key": memory_setting("API_KEY", "ollama"),
             },
         },
-        "embedder": {
-            "provider": "openai",
-            "config": {
-                "model": memory_embedding_model(),
-                "openai_base_url": memory_setting("EMBEDDING_BASE_URL", OLLAMA_URL),
-                "api_key": memory_setting("EMBEDDING_API_KEY", "ollama"),
-                "embedding_dims": memory_embedding_dims(),
-            },
-        },
+        "embedder": embedder_config(),
     }
+
+
+def embedder_config() -> dict[str, Any]:
+    """OpenAI-compatible embedder, or Bedrock (e.g. Titan V2) via boto3 credentials."""
+    provider = memory_setting("EMBEDDING_PROVIDER", "openai")
+    config: dict[str, Any] = {
+        "model": memory_embedding_model(),
+        "embedding_dims": memory_embedding_dims(),
+    }
+    if provider == "aws_bedrock":
+        config["aws_region"] = os.environ.get("MEMORY_EMBEDDING_REGION")
+    else:
+        config["openai_base_url"] = memory_setting("EMBEDDING_BASE_URL", OLLAMA_URL)
+        config["api_key"] = memory_setting("EMBEDDING_API_KEY", "ollama")
+    return {"provider": provider, "config": config}
 
 
 class RunMemory:
