@@ -63,6 +63,7 @@ class InvestmentManager(Agent):
         self.model = OpenAIModel(
             client_args=settings.client_args,
             model_id=settings.model_id,
+            params=settings.params,
         )
 
     def _init_tools(self) -> None:

@@ -58,7 +58,7 @@ class ModelConfigurationTests(unittest.TestCase):
         self.assertFalse(strategy.is_retryable(status(400)))
 
     def check_configuration(
-        self, settings, expected_base, expected_key, expected_model
+        self, settings, expected_base, expected_key, expected_model, expected_params
     ):
         paths = sorted((ROOT / "agents").rglob("agent.py"))
         with patch.dict(os.environ, settings):
@@ -88,15 +88,16 @@ class ModelConfigurationTests(unittest.TestCase):
                     self.assertEqual(kwargs["client_args"]["max_retries"], 6)
                     self.assertEqual(kwargs["client_args"]["timeout"], 180)
                     self.assertEqual(kwargs["model_id"], expected_model)
+                    self.assertEqual(kwargs["params"], expected_params)
 
     def test_blank_environment_values_use_ollama_defaults(self):
         settings = {
             group + "_" + suffix: ""
             for group in GROUPS
-            for suffix in ("BASE_URL", "API_KEY", "MODEL_ID")
+            for suffix in ("BASE_URL", "API_KEY", "MODEL_ID", "SERVICE_TIER")
         }
         self.check_configuration(
-            settings, "http://localhost:11434/v1", "ollama", "qwen3:8b"
+            settings, "http://localhost:11434/v1", "ollama", "qwen3:8b", {}
         )
 
     def test_explicit_environment_values_are_preserved(self):
@@ -104,6 +105,7 @@ class ModelConfigurationTests(unittest.TestCase):
             "BASE_URL": "http://example.invalid/v1",
             "API_KEY": "configured",  # pragma: allowlist secret - dummy test value
             "MODEL_ID": "custom-model",
+            "SERVICE_TIER": "flex",
         }
         settings = {
             group + "_" + suffix: value
@@ -111,7 +113,11 @@ class ModelConfigurationTests(unittest.TestCase):
             for suffix, value in values.items()
         }
         self.check_configuration(
-            settings, values["BASE_URL"], values["API_KEY"], values["MODEL_ID"]
+            settings,
+            values["BASE_URL"],
+            values["API_KEY"],
+            values["MODEL_ID"],
+            {"service_tier": "flex"},
         )
 
 
