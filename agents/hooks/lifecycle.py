@@ -22,6 +22,7 @@ from agents.hooks.services import (
     format_memories,
     memory_query,
 )
+from runtime.core.context import MemoryStyle
 from runtime.core.errors import RunContextMismatch
 from runtime.execution.agent import require_runtime
 
@@ -233,6 +234,8 @@ class AgentLifecycleHooks(HookProvider):
             invocation.debate_handle = None
 
     def store_memory(self, report: str, snapshot: dict[str, Any]) -> None:
+        if self.runtime.config.memory_style == MemoryStyle.REFLECT:
+            return
         if policy := self.spec.memory:
             self.memory.add_memory(
                 memory=(

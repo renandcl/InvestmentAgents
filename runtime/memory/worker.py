@@ -82,6 +82,15 @@ def serve(root: Path | str, agent_id: str) -> None:
                         metadata={"analysis_date": analysis_date},
                         infer=True,
                     )
+                elif method == "lesson":
+                    if request["analysis_date"] >= analysis_date:
+                        raise ValueError("A lesson must predate its run")
+                    result = memory.add(
+                        request["memory"],
+                        **filters,
+                        metadata={"analysis_date": request["analysis_date"]},
+                        infer=False,
+                    )
                 elif method == "search":
                     candidates = memory.search(
                         embedding_input(request["query"]),
@@ -97,7 +106,7 @@ def serve(root: Path | str, agent_id: str) -> None:
                     result = memory.get_all(filters=dict(filters))
                 else:
                     raise ValueError("Unsupported memory operation")
-                if seed is not None and method in {"initialize", "add"}:
+                if seed is not None and method in {"initialize", "add", "lesson"}:
                     records = memory.get_all(filters=dict(filters), top_k=MEMORY_LIMIT)[
                         "results"
                     ]

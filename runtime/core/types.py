@@ -31,6 +31,8 @@ class MemoryService(Protocol):
 
     def add_memory(self, memory: str, ticker: str) -> Any: ...
 
+    def add_lesson(self, memory: str, ticker: str, analysis_date: str) -> Any: ...
+
 
 @dataclass(frozen=True)
 class StateSnapshot:
