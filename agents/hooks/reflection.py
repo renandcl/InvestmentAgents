@@ -11,7 +11,7 @@ PROMPT = (Path(__file__).parent / "reflection_prompt.txt").read_text(encoding="u
 DEFAULT_BAND = 0.02
 DECISION = re.compile(r"\b(BUY|SELL|HOLD|REJECTED)\b")
 LABELED = re.compile(
-    r"(?i:decision|action|recommendation)\W{0,10}(BUY|SELL|HOLD|REJECTED)\b"
+    r"(?i)(?:decision|action|recommendation)\W{0,10}(BUY|SELL|HOLD|REJECTED)\b"
 )
 PREFIX = r"^[#>*_ \t]*"
 FIELD = r"[*_]*:[*_]*[ \t]*([^\n]*?)[*_ \t]*$"
@@ -21,7 +21,7 @@ CLOSING = re.compile(rf"{PREFIX}Situation{FIELD}\n+{PREFIX}Lesson{FIELD}", re.MU
 def parse_decision(report: str) -> str | None:
     """Return the first labeled decision, else the only decision word, else None."""
     labeled = LABELED.findall(report)
-    found = set(labeled[:1] or DECISION.findall(report))
+    found = {word.upper() for word in labeled[:1] or DECISION.findall(report)}
     return found.pop() if len(found) == 1 else None
 
 
