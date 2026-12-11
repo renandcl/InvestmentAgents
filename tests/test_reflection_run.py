@@ -81,7 +81,7 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
             patch("runtime.memory.client.subprocess.Popen", side_effect=offline_worker),
             patch(
                 "runtime.memory.reflection.complete",
-                AsyncMock(return_value=REFLECTION),
+                AsyncMock(side_effect=("No closing lines.", REFLECTION)),
             ),
             # The offline worker plants a metadata-free record for other agents.
             patch.dict(
@@ -125,6 +125,7 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
             (events[0]["date"], events[0]["exit_date"], events[0]["grade"]),
             ("2026-01-02", "2026-01-09", "right"),
         )
+        self.assertEqual(events[0]["reply"], REFLECTION)  # after one malformed reply
         snapshot = json.loads(
             third.context.path("memory", "trader", "long_term.json").read_text(
                 encoding="utf-8"
