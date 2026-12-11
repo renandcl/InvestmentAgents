@@ -33,9 +33,10 @@ tickers, agents or output roots, and retroactive reflection on finished runs.
   equal-weight mean of r over the dataset's tickers for the same date. Excess return
   x = r - b. BUY is right when x > 0, SELL when x < 0, HOLD and REJECTED when |x| is at
   most the band (default 0.02, configurable: 2 percentage points of excess return over
-  the one-week holding period, a design choice rather than a literature value). The decision is the first labeled
-  decision/action/recommendation in the final report, else its only decision word;
-  refused, unparsed or ambiguous decisions get no lesson.
+  the one-week holding period, a design choice rather than a literature value). The
+  decision is the first labeled decision/action/recommendation (any case) in the final
+  report, else its only uppercase decision word; refused, unparsed or ambiguous
+  decisions get no lesson.
 - RM-005: Before seeding, T calls each memory agent's group model once with a
   reflection template validated against contract bindings. Its inputs are the agent's
   committed report for D, the four analyst reports for D, the final decision, r, b, x
