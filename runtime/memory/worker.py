@@ -12,7 +12,7 @@ from pathlib import Path
 from agents.hooks.specs import AGENT_SPECS
 from runtime.core.context import contained, validate_run_id
 from runtime.core.errors import RunContextMismatch
-from runtime.memory.client import memory_config
+from runtime.memory.client import embedding_input, memory_config
 from runtime.memory.models import MemoryRecord, MemorySnapshot
 from runtime.memory.snapshots import (
     MEMORY_LIMIT,
@@ -93,7 +93,7 @@ def serve(root: Path | str, agent_id: str) -> None:
                     )
                 elif method == "search":
                     candidates = memory.search(
-                        request["query"],
+                        embedding_input(request["query"]),
                         filters=dict(filters),
                         top_k=SEARCH_CANDIDATES,
                     )["results"]

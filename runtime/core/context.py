@@ -29,12 +29,33 @@ MODEL_GROUPS = (
 )
 
 
-def memory_llm_model() -> str:
-    """Memory's Ollama LLM; `MEMORY_MODEL_ID` can name a cloud model (spec 005 PM-009)."""
-    return os.environ.get("MEMORY_MODEL_ID") or "qwen3:8b"
+OLLAMA_URL = "http://localhost:11434/v1"
+
+
+def memory_setting(name: str, default: str) -> str:
+    """`MEMORY_<name>` override of memory's local Ollama default (spec 005 PM-009)."""
+    return os.environ.get(f"MEMORY_{name}") or default
 
 
 MEMORY_EMBEDDING_MODEL = "qwen3-embedding:0.6b"
+
+
+def memory_llm_model() -> str:
+    return memory_setting("MODEL_ID", "qwen3:8b")
+
+
+def memory_embedding_model() -> str:
+    return memory_setting("EMBEDDING_MODEL_ID", MEMORY_EMBEDDING_MODEL)
+
+
+def memory_embedding_dims() -> int | None:
+    """Requested size; None keeps a custom model's native size (no `dimensions` sent)."""
+    dims = os.environ.get("MEMORY_EMBEDDING_DIMS")
+    if dims:
+        return int(dims)
+    return 1024 if memory_embedding_model() == MEMORY_EMBEDDING_MODEL else None
+
+
 MODEL_MAX_RETRIES = 6
 MODEL_TIMEOUT_SECONDS = 180
 # Names the analysts' tool and source set; change it whenever that set changes.

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from runtime.core.context import REPO_ROOT, MemoryMode, MemoryStyle, RunConfig
 from runtime.core.logging import configure_logging
+from runtime.core.telemetry import configure_tracing
 from runtime.execution.lifecycle import create_run
 
 if TYPE_CHECKING:
@@ -35,6 +36,7 @@ def run_example(agent_factory: AgentFactory, required_report_key: str) -> RunRes
     parser.add_argument("--message", default="Provide the analysis.")
     args = parser.parse_args()
     configure_logging()
+    configure_tracing()
     options = {"output_root": args.output_root} if args.output_root else {}
     runtime = create_run(
         RunConfig(

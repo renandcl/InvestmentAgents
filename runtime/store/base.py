@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING, Any, cast
 from agents.hooks.contracts import ContractError
 from agents.hooks.specs import AGENT_SPECS
 from runtime.core.context import (
-    MEMORY_EMBEDDING_MODEL,
     SOURCE_POLICY,
     identifier,
+    memory_embedding_model,
     memory_llm_model,
     utc_now,
 )
@@ -86,7 +86,7 @@ class StoreBase:
             "model_ids": {m.group: m.model_id for m in config.models},
             "memory_model_ids": {
                 "llm": memory_llm_model(),
-                "embedding": MEMORY_EMBEDDING_MODEL,
+                "embedding": memory_embedding_model(),
             },
             "dataset_id": dataset.dataset_id,
             "dataset_hash": dataset.dataset_hash,

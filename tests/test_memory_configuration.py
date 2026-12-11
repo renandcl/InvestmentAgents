@@ -13,7 +13,9 @@ from unittest.mock import Mock, patch
 
 from isolation_helpers import new_runtime
 
-from runtime.memory.client import memory_config
+from agents.hooks.services import memory_query
+from agents.hooks.specs import AGENT_SPECS
+from runtime.memory.client import embedding_input, memory_config
 from runtime.memory.snapshots import SEARCH_CANDIDATES
 from runtime.memory.worker import serve
 
@@ -27,6 +29,56 @@ class MemoryConfigurationTests(unittest.TestCase):
         self.assertEqual(config["llm"]["config"]["model"], "gpt-oss:120b-cloud")
         self.assertEqual(config["llm"]["config"]["max_tokens"], 8000)
         self.assertEqual(config["embedder"]["config"]["model"], "qwen3-embedding:0.6b")
+        overrides = {
+            "MEMORY_BASE_URL": "https://llm.example/v1",
+            "MEMORY_EMBEDDING_BASE_URL": "https://embed.example/v1",
+            "MEMORY_EMBEDDING_MODEL_ID": "text-embedding-3-small",
+            "MEMORY_EMBEDDING_DIMS": "1536",
+        }
+        with patch.dict(os.environ, overrides):
+            config = memory_config(Path("memory"))
+        self.assertEqual(
+            config["llm"]["config"]["openai_base_url"], "https://llm.example/v1"
+        )
+        bedrock = {
+            "MEMORY_EMBEDDING_PROVIDER": "aws_bedrock",
+            "MEMORY_EMBEDDING_MODEL_ID": "amazon.titan-embed-text-v2:0",
+            "MEMORY_EMBEDDING_REGION": "us-east-2",
+        }
+        with patch.dict(os.environ, bedrock):
+            titan = memory_config(Path("memory"))["embedder"]
+            self.assertEqual(len(embedding_input("x" * 60_000)), 16_000)
+            policy = AGENT_SPECS["trader"].memory
+            snapshot = {key: "x" * 9_000 for _, key in policy.query_fields}
+            snapshot["research_manager_report"] = "CUT EXPOSURE"
+            query = memory_query(policy, snapshot)
+            self.assertLessEqual(len(query), 16_000)
+            self.assertIn("Investment Plan: CUT EXPOSURE", query)
+        self.assertEqual(len(embedding_input("x" * 60_000)), 60_000)
+        self.assertEqual(
+            titan,
+            {
+                "provider": "aws_bedrock",
+                "config": {
+                    "model": "amazon.titan-embed-text-v2:0",
+                    "embedding_dims": None,
+                    "aws_region": "us-east-2",
+                },
+            },
+        )
+        del overrides["MEMORY_EMBEDDING_DIMS"]
+        with patch.dict(os.environ, overrides):
+            native = memory_config(Path("memory"))
+        self.assertIsNone(native["embedder"]["config"]["embedding_dims"])
+        self.assertEqual(
+            config["embedder"]["config"],
+            {
+                "model": "text-embedding-3-small",
+                "openai_base_url": "https://embed.example/v1",
+                "api_key": "ollama",  # pragma: allowlist secret
+                "embedding_dims": 1536,
+            },
+        )
 
     def test_memory_queries_use_entity_filters_and_top_k(self):
         with TemporaryDirectory() as tmp:

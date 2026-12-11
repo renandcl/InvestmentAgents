@@ -24,6 +24,7 @@ from runtime.core.context import (
 )
 from runtime.core.errors import RunExecutionError, StateStoreUnavailable
 from runtime.core.logging import configure_logging
+from runtime.core.telemetry import configure_tracing
 from runtime.execution.lifecycle import create_run
 from runtime.providers.dataset import load_manifest
 
@@ -153,6 +154,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ):
         parser.error("--memory-style REFLECT requires --memory-mode PERSISTENT")
     configure_logging()
+    configure_tracing()
     dataset_root = args.dataset_root.absolute()
     output_root = args.output_root.absolute()
     try:

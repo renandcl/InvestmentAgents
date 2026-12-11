@@ -13,10 +13,13 @@ from typing import TYPE_CHECKING, Any
 
 from agents.hooks.contracts import MAX_MEMORY_MATCHES, ContractError
 from runtime.core.context import (
-    MEMORY_EMBEDDING_MODEL,
+    OLLAMA_URL,
     REPO_ROOT,
     MemoryMode,
+    memory_embedding_dims,
+    memory_embedding_model,
     memory_llm_model,
+    memory_setting,
 )
 from runtime.core.errors import RunContextMismatch
 from runtime.memory.snapshots import prepare_seeds
@@ -60,20 +63,42 @@ def memory_config(root: Path) -> dict[str, Any]:
             "config": {
                 "model": memory_llm_model(),
                 "max_tokens": MEMORY_LLM_MAX_TOKENS,
-                "openai_base_url": "http://localhost:11434/v1",
-                "api_key": "ollama",  # pragma: allowlist secret
+                "openai_base_url": memory_setting("BASE_URL", OLLAMA_URL),
+                "api_key": memory_setting("API_KEY", "ollama"),
             },
-        },  # pragma: allowlist secret
-        "embedder": {
-            "provider": "openai",
-            "config": {
-                "model": MEMORY_EMBEDDING_MODEL,
-                "openai_base_url": "http://localhost:11434/v1",
-                "api_key": "ollama",  # pragma: allowlist secret
-                "embedding_dims": 1024,
-            },
-        },  # pragma: allowlist secret
+        },
+        "embedder": embedder_config(),
     }
+
+
+# Titan V2 rejects input over 8,192 tokens or 50,000 characters (Ollama truncates).
+BEDROCK_EMBEDDING_CHARS = 16_000
+
+
+def embedding_budget() -> int | None:
+    """Characters a search query may use; None when the embedder truncates itself."""
+    if memory_setting("EMBEDDING_PROVIDER", "openai") == "aws_bedrock":
+        return BEDROCK_EMBEDDING_CHARS
+    return None
+
+
+def embedding_input(text: str) -> str:
+    return text[: embedding_budget()]
+
+
+def embedder_config() -> dict[str, Any]:
+    """OpenAI-compatible embedder, or Bedrock (e.g. Titan V2) via boto3 credentials."""
+    provider = memory_setting("EMBEDDING_PROVIDER", "openai")
+    config: dict[str, Any] = {
+        "model": memory_embedding_model(),
+        "embedding_dims": memory_embedding_dims(),
+    }
+    if provider == "aws_bedrock":
+        config["aws_region"] = os.environ.get("MEMORY_EMBEDDING_REGION")
+    else:
+        config["openai_base_url"] = memory_setting("EMBEDDING_BASE_URL", OLLAMA_URL)
+        config["api_key"] = memory_setting("EMBEDDING_API_KEY", "ollama")
+    return {"provider": provider, "config": config}
 
 
 class RunMemory:
@@ -96,6 +121,8 @@ class RunMemory:
         if self.runtime.config.memory_mode == MemoryMode.PERSISTENT:
             prepare_seeds(self.runtime, self.agent_id)
         environment = dict(os.environ)
+        # Mem0 would route its LLM to OpenRouter instead of memory_config's endpoint.
+        environment.pop("OPENROUTER_API_KEY", None)
         environment.update(
             {
                 "INVESTMENT_RUN_ID": self.runtime.context.run_id,

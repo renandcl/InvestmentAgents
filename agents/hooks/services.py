@@ -9,6 +9,7 @@ from string import Formatter
 from typing import Any
 
 from agents.hooks.contracts import AgentSpec, ContractError, MemoryPolicy
+from runtime.memory.client import embedding_budget
 
 
 class PromptRenderer:
@@ -83,8 +84,11 @@ def extract_report(message: dict[str, Any], agent_id: str) -> str:
 
 
 def memory_query(policy: MemoryPolicy, snapshot: dict[str, Any]) -> str:
+    """Join the policy fields; a bounded embedder gets an even share per field."""
+    budget = embedding_budget()
+    share = budget // len(policy.query_fields) if budget else None
     return "\n".join(
-        f"{label}: {snapshot.get(key)}" for label, key in policy.query_fields
+        f"{label}: {snapshot.get(key)}"[:share] for label, key in policy.query_fields
     )
 
 
