@@ -140,6 +140,7 @@ async def reflect(runtime: RunRuntime) -> None:
             situation=situation,
             report=report,
         )
+        text = None
         for attempt in range(1, REFLECTION_ATTEMPTS + 1):
             reply = await complete(runtime.config.model_for(group), prompt)
             try:
@@ -152,9 +153,8 @@ async def reflect(runtime: RunRuntime) -> None:
                     attempt,
                     reply,
                 )
-                if attempt == REFLECTION_ATTEMPTS:
-                    raise
-        runtime.memory_for(agent_id).add_lesson(text, ticker, date)
+        if text is not None:
+            runtime.memory_for(agent_id).add_lesson(text, ticker, date)
         runtime.store.record_reflection(
             {
                 "agent_id": agent_id,

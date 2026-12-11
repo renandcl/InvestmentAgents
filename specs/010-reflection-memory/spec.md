@@ -42,7 +42,8 @@ tickers, agents or output roots, and retroactive reflection on finished runs.
   committed report for D, the four analyst reports for D, the final decision, r, b, x
   and the grade. It asks whether the call was right, which factors drove the outcome,
   what to change, and for a lesson of at most two sentences. A reply without its
-  closing situation and lesson lines is logged and asked once more. An agent with no
+  closing situation and lesson lines is logged and asked once more; if the second
+  reply also lacks them, that agent gets no lesson and T continues. An agent with no
   committed report for D does not reflect.
 - RM-006: Each lesson is stored with `infer=False` as
   `"<ticker> <D> | <situation summary> | excess <x> | <grade> | lesson: <text>"`,
@@ -50,9 +51,9 @@ tickers, agents or output roots, and retroactive reflection on finished runs.
   recorded with the reflection (RM-007). It enters T's snapshot, so later runs inherit
   it through spec 005 lineage. The worker refuses a lesson dated on or after T.
 - RM-007: Each lesson is committed as a `reflection` event in T's run store with the
-  agent, D, E, decision, excess return, grade, lesson and the model's raw reply.
-  Reflection runs in its own failure stage before agent construction; a failed
-  reflection fails T.
+  agent, D, E, decision, excess return, grade, lesson (null when skipped) and the
+  model's last raw reply. Reflection runs in its own failure stage before agent
+  construction; any other reflection failure fails T.
 
 ## Acceptance
 
@@ -65,7 +66,7 @@ tickers, agents or output roots, and retroactive reflection on finished runs.
 - A5: A refused or unparsed source decision produces no lesson and does not fail T.
 - A6: `main.py` refuses an output root that mixes memory styles.
 - A7: A reflection reply without closing lines is retried once; the stored event keeps
-  the accepted reply.
+  the accepted reply. Two such replies store no lesson and T still succeeds.
 
 ## Tradeoffs and risks
 
