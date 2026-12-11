@@ -13,6 +13,8 @@ from unittest.mock import Mock, patch
 
 from isolation_helpers import new_runtime
 
+from agents.hooks.services import memory_query
+from agents.hooks.specs import AGENT_SPECS
 from runtime.memory.client import embedding_input, memory_config
 from runtime.memory.snapshots import SEARCH_CANDIDATES
 from runtime.memory.worker import serve
@@ -46,6 +48,12 @@ class MemoryConfigurationTests(unittest.TestCase):
         with patch.dict(os.environ, bedrock):
             titan = memory_config(Path("memory"))["embedder"]
             self.assertEqual(len(embedding_input("x" * 60_000)), 16_000)
+            policy = AGENT_SPECS["trader"].memory
+            snapshot = {key: "x" * 9_000 for _, key in policy.query_fields}
+            snapshot["research_manager_report"] = "CUT EXPOSURE"
+            query = memory_query(policy, snapshot)
+            self.assertLessEqual(len(query), 16_000)
+            self.assertIn("Investment Plan: CUT EXPOSURE", query)
         self.assertEqual(len(embedding_input("x" * 60_000)), 60_000)
         self.assertEqual(
             titan,

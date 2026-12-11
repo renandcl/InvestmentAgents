@@ -12,6 +12,7 @@ dependencies = [
     "chromadb>=1.5.9",
     "pandas>=3.0.6",
     "pydantic>=2.13.5",
+    "botocore[crt]>=1.43.108",
 ]
 
 [tool.uv.workspace]

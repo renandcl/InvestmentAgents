@@ -72,11 +72,15 @@ def memory_config(root: Path) -> dict[str, Any]:
 BEDROCK_EMBEDDING_CHARS = 16_000
 
 
-def embedding_input(text: str) -> str:
-    """Bound a search query so a Bedrock embedder accepts it; keeps the head."""
+def embedding_budget() -> int | None:
+    """Characters a search query may use; None when the embedder truncates itself."""
     if memory_setting("EMBEDDING_PROVIDER", "openai") == "aws_bedrock":
-        return text[:BEDROCK_EMBEDDING_CHARS]
-    return text
+        return BEDROCK_EMBEDDING_CHARS
+    return None
+
+
+def embedding_input(text: str) -> str:
+    return text[: embedding_budget()]
 
 
 def embedder_config() -> dict[str, Any]:
