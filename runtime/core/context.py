@@ -122,6 +122,12 @@ class ModelSettings:
     base_url: str = field(repr=False)
     api_key: str = field(repr=False)
     model_id: str
+    service_tier: str = ""
+
+    @property
+    def params(self) -> dict[str, str]:
+        """Extra chat-completion parameters; empty unless a service tier is set."""
+        return {"service_tier": self.service_tier} if self.service_tier else {}
 
     @property
     def client_args(self) -> dict[str, str | int]:
@@ -161,6 +167,7 @@ def resolve_models(
             source.get(f"{group}_BASE_URL") or "http://localhost:11434/v1",
             source.get(f"{group}_API_KEY") or "ollama",
             source.get(f"{group}_MODEL_ID") or "qwen3:8b",
+            source.get(f"{group}_SERVICE_TIER") or "",
         )
         for group in MODEL_GROUPS
     )

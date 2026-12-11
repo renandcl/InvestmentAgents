@@ -38,7 +38,9 @@ THINKING = re.compile(r"<think>.*?</think>", re.DOTALL)
 async def complete(settings: ModelSettings, prompt: str) -> str:
     async with AsyncOpenAI(**settings.client_args) as client:
         response = await client.chat.completions.create(
-            model=settings.model_id, messages=[{"role": "user", "content": prompt}]
+            model=settings.model_id,
+            messages=[{"role": "user", "content": prompt}],
+            **settings.params,
         )
     return THINKING.sub("", response.choices[0].message.content or "")
 
