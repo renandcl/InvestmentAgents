@@ -47,6 +47,13 @@ class MemoryMode(StrEnum):
     PERSISTENT = "PERSISTENT"
 
 
+class MemoryStyle(StrEnum):
+    """What agents remember: extracts of their reports or graded lessons (spec 010)."""
+
+    EXTRACT = "EXTRACT"
+    REFLECT = "REFLECT"
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -112,6 +119,7 @@ class RunConfigOptions(TypedDict, total=False):
 
     output_root: Path
     memory_mode: MemoryMode
+    memory_style: MemoryStyle
     execution_mode: str
     busy_timeout: float
     cleanup_timeout: float
@@ -143,6 +151,7 @@ class RunConfig:
     current_date: str
     output_root: Path = REPO_ROOT / "data" / "runs"
     memory_mode: MemoryMode = MemoryMode.PERSISTENT
+    memory_style: MemoryStyle = MemoryStyle.EXTRACT
     execution_mode: str = "in_process"
     busy_timeout: float = 5.0
     cleanup_timeout: float = 30.0
@@ -174,8 +183,11 @@ class RunConfig:
             )
         try:
             mode = MemoryMode(self.memory_mode)
+            style = MemoryStyle(self.memory_style)
         except (ValueError, TypeError):
-            raise InvalidRunConfig("Unsupported memory mode") from None
+            raise InvalidRunConfig("Unsupported memory mode or style") from None
+        if style == MemoryStyle.REFLECT and mode != MemoryMode.PERSISTENT:
+            raise InvalidRunConfig("Reflection memory requires PERSISTENT memory")
         try:
             root = Path(self.output_root).expanduser().absolute()
         except (TypeError, ValueError):
@@ -220,6 +232,7 @@ class RunConfig:
         if dataset_root.resolve() != dataset_root:
             raise UnsafeRunPath("Dataset root cannot contain filesystem redirects")
         object.__setattr__(self, "memory_mode", mode)
+        object.__setattr__(self, "memory_style", style)
         object.__setattr__(self, "output_root", root)
         object.__setattr__(self, "dataset_root", dataset_root)
 

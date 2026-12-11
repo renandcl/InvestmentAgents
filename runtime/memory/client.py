@@ -38,6 +38,9 @@ class NullMemory:
     def add_memory(self, memory: str, ticker: str) -> Any:
         return None
 
+    def add_lesson(self, memory: str, ticker: str, analysis_date: str) -> Any:
+        return None
+
 
 MEMORY_LLM_MAX_TOKENS = 8000
 
@@ -172,6 +175,13 @@ class RunMemory:
     def add_memory(self, memory: str, ticker: str) -> Any:
         self._ticker(ticker)
         return self._request({"method": "add", "memory": memory})
+
+    def add_lesson(self, memory: str, ticker: str, analysis_date: str) -> Any:
+        """Store a graded lesson verbatim under the date it is about (spec 010)."""
+        self._ticker(ticker)
+        return self._request(
+            {"method": "lesson", "memory": memory, "analysis_date": analysis_date}
+        )
 
     def search_memories(
         self, current_situation: str, ticker: str, n_matches: int = 2
