@@ -24,8 +24,8 @@ tickers, agents or output roots, and retroactive reflection on finished runs.
 - RM-002: With `REFLECT`, agents do not add memories after their turns. The only
   memories written are lessons (RM-005). Retrieval, seeding and ranking follow spec 005.
 - RM-003: A target run T reflects on source run S for date D only if S is eligible
-  under spec 005 PM-003, has the same memory style, and D's exit date E is strictly
-  before T. With weekly study dates, T reflects on the run two study dates earlier. A
+  under spec 005 PM-003, has the same memory style and dataset hash, holds a final
+  investment manager report, and D's exit date E is strictly before T. With weekly study dates, T reflects on the run two study dates earlier. A
   chain's first two dates have no lessons.
 - RM-004: Outcomes come only from the bound dataset's hash-committed `scoring.json`,
   through one runtime function that refuses any row whose exit date is not before T.
