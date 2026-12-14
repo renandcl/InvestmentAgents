@@ -1,0 +1,142 @@
+# 009 - Decision layer
+
+**Prepared:** 2026-12-14
+**Status:** Draft; code lands in stacked PRs after this spec.
+**Extends:** [spec 001](../001-run-isolation/spec.md) (run store and provenance),
+[spec 003](../003-participant-debates/spec.md) (debate rounds),
+[spec 006](../006-time-cut-dataset/spec.md) (frozen copies and `scoring.json`) and
+[spec 010](../010-reflection-memory/spec.md) (outcome function and grading).
+
+## Outcome
+
+Today the final decision is free text that the investment manager writes after calling
+the stages it chooses, and the label is recovered later by regular expressions. This
+spec makes the decision a typed, persisted result and adds the configurations of the
+study:
+
+| Configuration | Thesis | Stages | Decision |
+|---|---|---|---|
+| `A1` | A1 | Chosen by the investment manager (unchanged) | Free text |
+| `A1S` | A1^S | A1's agents in a fixed Python order | Free text |
+| `A2` | A2 | Four analysts and the coordinator, then evidence, policy | Schema-constrained LLM |
+| `A3` | A3 | A2's committed evidence, replayed | Decision model |
+
+`A1S` is the fixed-order base that the revising configurations start from. Out of
+scope: the revision process itself, escalation to a debate or a person, failure-mode
+tags, and the statistics of the analysis.
+
+## Requirements
+
+### Identity and telemetry
+
+- DL-001: `RunConfig` gains `configuration` (default `A1`), `seed` (default 0) and
+  `temperature` (default 0.0). Every model call sends both. Provenance records them with
+  each group's model, base URL and service tier. `main.py` binds an output root to them
+  as it does to memory settings, so seeds and configurations never share a root.
+- DL-002: Each model call commits a `usage` event: agent, attempt, input, output and
+  cached tokens, cycles, duration, tool calls and tool errors. Reflection and evidence
+  calls included. Spans carry the run ID. A run's cost is computed from these events
+  alone.
+
+### Outcomes and labels
+
+- DL-003: Every run that reaches `SUCCEEDED` commits an `outcome` state key with one of
+  `BUY`, `SELL`, `HOLD`, `ABSTAIN`, `REJECTED` or `FAILURE` and its cause. Run status
+  stays operational: a refusal is a `SUCCEEDED` run with outcome `FAILURE`. A date whose
+  attempts are exhausted has no run outcome and is counted as `FAILURE`.
+- DL-004: `A1` and `A1S` take the outcome from one classifier of the final report,
+  shared with spec 010 reflection: a refusal or a report with no single label is
+  `FAILURE`, `REJECTED` or `NO-GO` is `REJECTED`. It never returns `ABSTAIN`.
+- DL-005: With memory `OFF`, a chain records the failed date and continues with the
+  next date. With `PERSISTENT` memory it still stops, because later seeds depend on it.
+- DL-006: Two label functions coexist under distinct names: the spec 010 reflection
+  grade, and the direction label of the study: `BUY` when the net return over the
+  holding week exceeds +epsilon, `SELL` below -epsilon, else `HOLD`, on raw and on
+  benchmark-excess returns. Epsilon and the cost per trade are parameters fixed before
+  the confirmatory runs.
+
+### Fixed order and harness configuration
+
+- DL-007: `A1S` runs, in Python: the four analysts, the coordinator without tools, the
+  research debate and manager, the trader, the risk debate and manager, and the
+  investment manager without tools, which receives the committed reports in its
+  message. Prompts are unchanged.
+- DL-008: A frozen `HarnessConfig` holds, for `A1S`, `A2` and `A3`: which debates run,
+  the rounds of each debate (a prefix of opening, rebuttal, clarification), memory mode,
+  style and lessons retrieved, a prompt variant per agent, and the decision mechanism.
+  Prompt variants are files beside `prompt.txt`. Its hash is the run's
+  `harness_revision`. `A1` records a constant revision because the model chooses its
+  stages.
+
+### Structured harness (A2)
+
+- DL-009: The analysts keep their A1 prompts. One extraction call, counted in usage,
+  turns the four reports into typed `Evidence`: per source a direction, strength,
+  confidence, risk flags and the report hash. The schema has no action or verdict field
+  and the extraction prompt ignores any transaction proposal in the reports.
+- DL-010: Risk metrics are computed without a model from the copy's `prices.json`
+  (trailing 20- and 60-day volatility, 5- and 20-day return, 60-day drawdown) and
+  `misses.json` (refused or empty requests).
+- DL-011: A `DecisionProvider` maps evidence and risk metrics to a `Decision`: action
+  `BUY`, `HOLD` or `SELL`, a probability per action and the provider identity. The `A2`
+  provider is the investment manager group's model with a schema-constrained reply.
+  Its confidence is either the stated top probability or, with `confidence_samples` k
+  greater than 1, the share of k replies at temperature 1 and seeds `seed..seed+k-1`
+  that agree with the most frequent action. A pilot fixes k before the confirmatory runs.
+- DL-012: A pure `PolicyEngine` maps decision, risk metrics, calibration map and limits
+  to the outcome: `REJECTED` on a volatility limit, on more misses than the cap, or on
+  a reply that fails the schema twice; `ABSTAIN` when calibrated confidence is below
+  tau_low; otherwise the action. Until a calibration exists the map is the identity and
+  tau_low is 0. The run commits `evidence`, `risk`, `decision` and `outcome` with the
+  hash of the policy parameters.
+
+### Decision models (A3)
+
+- DL-013: `A3` replays: it creates one run per committed `A2` run, reads that run's
+  `evidence` and `risk`, records their hash and source run ID in provenance, and calls
+  only the provider and the policy engine. No analyst runs again.
+- DL-014: The primary provider is a multinomial logistic model in numpy over evidence
+  and risk features. Fitting takes a cutoff date and refuses any label whose exit is not
+  before it, through the spec 010 outcome function. The fitted model, its training row
+  count and its hash are committed as an artifact.
+- DL-015: The optional provider posts to Jev's `/v1/systemone` with model `jev-1.14.0`
+  and locally defined questions (action choice, conviction, risk score). The state is
+  rendered from evidence and risk metrics only. Replies are cached by the SHA-256 of
+  model, state and questions; the run records the cache entry hash. The key comes from
+  the environment; `strands-decider` is not a dependency.
+
+## Acceptance
+
+- A1: `A1` runs behave as before; existing tests pass.
+- A2: Two output roots differing only in seed refuse to share a root, and a run records
+  seed and temperature in provenance.
+- A3: An offline model's token counts appear as `usage` events.
+- A4: The classifier maps a labelled fixture table (refusal, `NO-GO`, two labels, one
+  label) to the expected outcomes, and spec 010 grading uses it.
+- A5: With memory `OFF`, a date that fails all attempts is recorded and the next date
+  runs.
+- A6: An `A1S` run with offline models runs every stage once, in order, and the
+  investment manager calls no tool.
+- A7: A two-round debate from `HarnessConfig` synthesizes after two rounds.
+- A8: Evidence with an action field is rejected by the schema.
+- A9: The policy engine returns `REJECTED`, `ABSTAIN` and the action on three fixtures.
+- A10: An `A3` replay of an offline `A2` run makes no analyst call and records the
+  evidence hash.
+- A11: Fitting refuses a row whose exit date is on or after the cutoff.
+- A12: A cached Jev state makes no HTTP call.
+
+## Tradeoffs and risks
+
+- Confidence: gpt-oss reasons before answering, so the answer token's probability is
+  about 1.0 and logprobs cannot serve as confidence (probe of 2026-12-14). Stated
+  probabilities are cheap but unproven; agreement across k seeds costs k decision calls.
+- Determinism: on Bedrock, temperature 0 repeated the same answer on one tier, but a
+  different tier or the `logprobs` flag changed it. Each comparison pins one tier.
+- `A1S` differs from `A1` in more than order: the coordinator and the investment
+  manager lose their tools. Its contrast with `A1` is reported, not assumed zero.
+- Extraction adds one call per run and can itself misread a report; its usage is
+  counted and its output is committed for audit.
+- Calibration data: the study has 266 correlated ticker-weeks; fitting, validation and
+  test splits leave few rows for three classes.
+- Jev publishes no training cutoff and `jev-latest` was released on 2026-10-22, inside
+  the study window. Its results are exploratory.
