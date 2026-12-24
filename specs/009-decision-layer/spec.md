@@ -16,6 +16,7 @@ study:
 
 | Configuration | Thesis | Stages | Decision |
 |---|---|---|---|
+| `A0` | A0 | One agent with the four analysts' tools; no sub-agent or debate | Free text |
 | `A1` | A1 | Chosen by the investment manager (unchanged) | Free text |
 | `A1S` | A1^S | A1's agents in a fixed Python order | Free text |
 | `A2` | A2 | Four analysts and the coordinator, then evidence, policy | Schema-constrained LLM |
@@ -105,6 +106,21 @@ tags, and the statistics of the analysis.
   model, state and questions; the run records the cache entry hash. The key comes from
   the environment; `strands-decider` is not a dependency.
 
+### Single-agent control (A0)
+
+- DL-016: `A0` runs one agent, `single_agent`, on the investment manager group's
+  model. Its tools are exactly the union of the four analysts' tools and it has no
+  sub-agent or debate. Its prompt covers the analysts' topics and takes the decision
+  criteria and output format from the investment manager's prompt, without the
+  analysts' `FINAL TRANSACTION PROPOSAL` phrase. No existing prompt changes. Model
+  settings, frozen copies, retries and the run store are A1's.
+- DL-017: `A0` publishes `single_agent_report` and the alias
+  `investment_manager_report`, so the classifier, reflection and the analysis read one
+  key in every configuration. With memory it retrieves by date and ticker, because no
+  analyst report exists before its first call, and stores as `single_agent`: extracts,
+  or under `REFLECT` one graded lesson. An `A1` run never reflects as `single_agent`.
+  Runs and output roots recorded before `configuration` existed are `A1`.
+
 ## Acceptance
 
 - A1: `A1` runs behave as before; existing tests pass.
@@ -124,6 +140,10 @@ tags, and the statistics of the analysis.
   evidence hash.
 - A11: Fitting refuses a row whose exit date is on or after the cutoff.
 - A12: A cached Jev state makes no HTTP call.
+- A13: An offline `A0` run calls one agent whose tools equal the union of the
+  analysts' tools and commits both report keys. An `A0` `REFLECT` chain reflects once,
+  as `single_agent`. `A0` is refused on an `A1` root and on a root claimed before
+  `configuration` existed, which still runs `A1`.
 
 ## Tradeoffs and risks
 
