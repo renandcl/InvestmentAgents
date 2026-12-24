@@ -143,6 +143,7 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+.env.bak*
 
 # Spyder project settings
 .spyderproject
@@ -210,3 +211,4 @@ __marimo__/
 # Local
 data/
 reports/
+.DS_Store
