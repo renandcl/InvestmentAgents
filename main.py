@@ -13,9 +13,11 @@ from typing import TYPE_CHECKING, Any, Unpack
 
 from agents.hooks.contracts import ContractError
 from agents.investment_manager.agent import InvestmentManager
+from agents.single_agent.agent import SingleAgent
 from runtime.core.context import (
     REPO_ROOT,
     SOURCE_POLICY,
+    Configuration,
     MemoryMode,
     MemoryStyle,
     RunConfig,
@@ -30,10 +32,14 @@ from runtime.providers.dataset import load_manifest
 
 if TYPE_CHECKING:
     from runtime.core.context import RunConfigOptions
-    from runtime.core.types import RunResult
+    from runtime.core.types import AgentFactory, RunResult
 
 ATTEMPTS = 3
 TICKER_MARKER = "ticker_key.json"
+ROOT_AGENTS: dict[Configuration, AgentFactory] = {
+    Configuration.A0: SingleAgent,
+    Configuration.A1: InvestmentManager,
+}
 
 
 async def run_analysis(
@@ -42,7 +48,7 @@ async def run_analysis(
     """Return a committed RunResult, or raise an error carrying the run identity."""
     runtime = create_run(RunConfig(ticker, date, **config_options))
     return await runtime.execute(
-        InvestmentManager,
+        ROOT_AGENTS[runtime.config.configuration],
         "Execute the investment analyses.",
         "investment_manager_report",
     )
@@ -72,6 +78,7 @@ def recorded_runs(folder: Path) -> list[dict[str, Any]]:
                     json.loads(config).get("source_policy"),
                     json.loads(config).get("memory_mode"),
                     json.loads(config).get("memory_style", MemoryStyle.EXTRACT.value),
+                    json.loads(config).get("configuration", Configuration.A1.value),
                 ),
             }
         )
@@ -113,7 +120,10 @@ def run_chain(
 
 
 def claim_root(output_root: Path, dataset: tuple[str, ...]) -> bool:
-    """Atomically bind an output root to one batch's settings; True if they match."""
+    """Atomically bind an output root to one batch's settings; True if they match.
+
+    A root claimed before configurations existed holds five settings and is A1.
+    """
     with closing(sqlite3.connect(output_root / "batch.sqlite3", timeout=30)) as db, db:
         db.execute(
             "CREATE TABLE IF NOT EXISTS batch"
@@ -121,7 +131,10 @@ def claim_root(output_root: Path, dataset: tuple[str, ...]) -> bool:
         )
         db.execute("INSERT OR IGNORE INTO batch VALUES (1, ?)", [json.dumps(dataset)])
         (settings,) = db.execute("SELECT settings FROM batch").fetchone()
-    return tuple(json.loads(settings)) == dataset
+    claimed = json.loads(settings)
+    if len(claimed) == 5:
+        claimed.append(Configuration.A1.value)
+    return tuple(claimed) == dataset
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -141,6 +154,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--memory-style",
         choices=[style.value for style in MemoryStyle],
         default=MemoryStyle.EXTRACT.value,
+    )
+    parser.add_argument(
+        "--configuration",
+        choices=[configuration.value for configuration in Configuration],
+        default=Configuration.A1.value,
+        help="A0 runs one agent with the analysts' tools; A1 the agent hierarchy.",
     )
     parser.add_argument(
         "--ticker",
@@ -177,6 +196,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         SOURCE_POLICY,
         args.memory_mode,
         args.memory_style,
+        args.configuration,
     )
     folders = (
         [output_root, *(p for p in output_root.iterdir() if p.is_dir())]
@@ -186,7 +206,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if any(run["dataset"] != dataset for f in folders for run in recorded_runs(f)):
         print(
             f"Output root {output_root} holds runs of another dataset, source policy,"
-            " memory mode or memory style"
+            " memory mode, memory style or configuration"
         )
         return 1
     output_root.mkdir(parents=True, exist_ok=True)
@@ -199,6 +219,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "dataset_root": dataset_root,
         "memory_mode": MemoryMode(args.memory_mode),
         "memory_style": MemoryStyle(args.memory_style),
+        "configuration": Configuration(args.configuration),
     }
     dates = [item["date"] for item in manifest["dates"]]
     incomplete = []

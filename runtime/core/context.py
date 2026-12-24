@@ -75,6 +75,13 @@ class MemoryStyle(StrEnum):
     REFLECT = "REFLECT"
 
 
+class Configuration(StrEnum):
+    """The harness a run executes (spec 009): one agent or the A1 hierarchy."""
+
+    A0 = "A0"
+    A1 = "A1"
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -155,6 +162,7 @@ class RunConfigOptions(TypedDict, total=False):
     dataset_id: str
     dataset_hash: str
     dataset_root: Path
+    configuration: Configuration
 
 
 def resolve_models(
@@ -190,6 +198,7 @@ class RunConfig:
     dataset_id: str = ""
     dataset_hash: str = ""
     dataset_root: Path = REPO_ROOT / "data" / "datasets"
+    configuration: Configuration = Configuration.A1
 
     def __post_init__(self) -> None:
         if (
@@ -212,8 +221,11 @@ class RunConfig:
         try:
             mode = MemoryMode(self.memory_mode)
             style = MemoryStyle(self.memory_style)
+            configuration = Configuration(self.configuration)
         except (ValueError, TypeError):
-            raise InvalidRunConfig("Unsupported memory mode or style") from None
+            raise InvalidRunConfig(
+                "Unsupported memory mode, memory style or configuration"
+            ) from None
         if style == MemoryStyle.REFLECT and mode != MemoryMode.PERSISTENT:
             raise InvalidRunConfig("Reflection memory requires PERSISTENT memory")
         try:
@@ -261,6 +273,7 @@ class RunConfig:
             raise UnsafeRunPath("Dataset root cannot contain filesystem redirects")
         object.__setattr__(self, "memory_mode", mode)
         object.__setattr__(self, "memory_style", style)
+        object.__setattr__(self, "configuration", configuration)
         object.__setattr__(self, "output_root", root)
         object.__setattr__(self, "dataset_root", dataset_root)
 

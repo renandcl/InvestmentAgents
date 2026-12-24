@@ -44,6 +44,8 @@ InvestmentManager (agents/investment_manager)
 └── RiskManager ───────── Aggressive/Conservative/Neutral debators (memory)
 ```
 
+That tree is configuration `A1`, the default. `main.py --configuration A0` (spec 009 DL-016/DL-017) runs the single-agent control instead: `SingleAgent` (`agents/single_agent`, memory) on the investment manager's model group holds the union of the four analysts' tools, starts all five data servers and writes the decision as free text, with no sub-agent or debate. It publishes `single_agent_report` and the alias `investment_manager_report`, which the decision readers use. An output root is bound to one configuration; runs and roots recorded before the flag are `A1`.
+
 ### Per-agent file convention
 
 Every agent directory follows the same layout. When you add or change an agent, keep all of these files in sync:
