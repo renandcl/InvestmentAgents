@@ -16,7 +16,7 @@ from isolation_helpers import write_dataset
 from test_reflection_memory import offline_worker
 from test_run_store import publish
 
-from runtime.core.context import MemoryStyle, RunConfig
+from runtime.core.context import Configuration, MemoryStyle, RunConfig
 from runtime.execution.lifecycle import RunRuntime, create_run
 from runtime.store.artifacts import hash_file
 
@@ -56,6 +56,7 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
         self,
         first_decision: str,
         replies: tuple[str, ...] = ("No closing lines.", REFLECTION),
+        configuration: Configuration = Configuration.A1,
     ) -> list[RunRuntime]:
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -71,8 +72,11 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
                 self.runtime = runtime
 
             async def invoke_async(self, message: str) -> SimpleNamespace:
-                publish(self.runtime.store, "trader", "Plan")
-                publish(self.runtime.store, "investment_manager", next(decisions))
+                if configuration == Configuration.A0:
+                    publish(self.runtime.store, "single_agent", next(decisions))
+                else:
+                    publish(self.runtime.store, "trader", "Plan")
+                    publish(self.runtime.store, "investment_manager", next(decisions))
                 return SimpleNamespace(stop_reason="end_turn")
 
         class TraderOnly(Root):
@@ -81,16 +85,18 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
                 return SimpleNamespace(stop_reason="end_turn")
 
         runs = []
+        self.complete = AsyncMock(side_effect=replies)
         with (
             patch("runtime.memory.client.subprocess.Popen", side_effect=offline_worker),
-            patch(
-                "runtime.memory.reflection.complete",
-                AsyncMock(side_effect=replies),
-            ),
+            patch("runtime.memory.reflection.complete", self.complete),
             # The offline worker plants a metadata-free record for other agents.
             patch.dict(
                 "runtime.memory.reflection.REFLECTING_AGENTS",
-                {"trader": "TRADERS", "risk_manager": "RISK_MANAGERS"},
+                {
+                    "trader": "TRADERS",
+                    "risk_manager": "RISK_MANAGERS",
+                    "single_agent": "INVESTMENT_MANAGER",
+                },
                 clear=True,
             ),
         ):
@@ -104,6 +110,7 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
                         date,
                         output_root=root / "runs",
                         memory_style=MemoryStyle.REFLECT,
+                        configuration=configuration,
                         dataset_id="study",
                         dataset_hash=digest,
                         dataset_root=root / "datasets",
@@ -124,7 +131,7 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
         first, second, third = await self.chain("Final decision: BUY")
         self.assertEqual(self.reflections(second), [])
         events = self.reflections(third)
-        self.assertEqual(len(events), 1)
+        self.assertEqual([event["agent_id"] for event in events], ["trader"])
         self.assertEqual(
             (events[0]["date"], events[0]["exit_date"], events[0]["grade"]),
             ("2026-01-02", "2026-01-09", "right"),
@@ -145,6 +152,13 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
                 }
             ],
         )
+
+    async def test_an_a0_run_reflects_once_as_the_single_agent(self) -> None:
+        runs = await self.chain("Final decision: BUY", configuration=Configuration.A0)
+        events = self.reflections(runs[2])
+        self.assertEqual([event["agent_id"] for event in events], ["single_agent"])
+        self.assertIsNotNone(events[0]["lesson"])
+        self.assertNotIn("None", self.complete.await_args.args[1])
 
     async def test_two_malformed_reflections_skip_the_lesson(self) -> None:
         runs = await self.chain("Final decision: BUY", ("No closing lines.",) * 2)

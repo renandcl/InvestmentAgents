@@ -76,12 +76,14 @@ class ReviewUnitTests(unittest.TestCase):
             memory="OFF",
             style="EXTRACT",
             tickers=(),
+            configuration="A1",
         ):
             arguments = ["--dataset-id", dataset_id, "--dataset-hash", dataset_hash]
             arguments += [f"--ticker={ticker}" for ticker in tickers]
             arguments += ["--dataset-root", str(datasets)]
             arguments += ["--output-root", str(self.root / output)]
             arguments += ["--memory-mode", memory, "--memory-style", style]
+            arguments += ["--configuration", configuration]
             with (
                 patch.object(main, "run_analysis", side_effect=analyze),
                 patch("sys.stdout", new_callable=io.StringIO) as output,
@@ -101,7 +103,10 @@ class ReviewUnitTests(unittest.TestCase):
         failing.clear()
         for database in (self.root / "study-runs").glob("*/*/run.sqlite3"):
             with closing(sqlite3.connect(database)) as db, db:
-                db.execute("UPDATE run SET config=json_remove(config,'$.memory_style')")
+                db.execute(
+                    "UPDATE run SET config="
+                    "json_remove(config,'$.memory_style','$.configuration')"
+                )
         interrupted = next((self.root / "study-runs").iterdir()) / uuid4().hex
         interrupted.mkdir()
         (interrupted / "run.sqlite3").touch()
@@ -123,6 +128,7 @@ class ReviewUnitTests(unittest.TestCase):
         with patch.object(main, "SOURCE_POLICY", "older-sources"):
             self.assertEqual(batch("study", digest)[0], 1)
         self.assertEqual(batch("study", digest, memory="PERSISTENT")[0], 1)
+        self.assertEqual(batch("study", digest, configuration="A0")[0], 1)
         self.assertEqual(calls, [])
         self.assertEqual(batch("study", digest, "persistent", "PERSISTENT")[0], 0)
         (self.root / "persistent" / "batch.sqlite3").unlink()
@@ -133,24 +139,31 @@ class ReviewUnitTests(unittest.TestCase):
         self.assertEqual(batch("study", digest, "one", tickers=["MSFT"])[0], 0)
         self.assertEqual(calls, [("MSFT", day) for day in dates])
         self.assertEqual(batch("study", digest, "one", tickers=["TSLA"])[0], 1)
+        # Five settings, as claims were written before configurations existed.
         claimed = ("study", digest, main.SOURCE_POLICY, "OFF", "REFLECT")
         (self.root / "claimed").mkdir()
-        self.assertTrue(main.claim_root(self.root / "claimed", claimed))
+        main.claim_root(self.root / "claimed", claimed)
         self.assertEqual(batch("study", digest, "claimed", tickers=["MSFT"])[0], 1)
         self.assertEqual(calls, [("MSFT", day) for day in dates])
+        # Such a root is A1: it refuses A0 and still runs A1.
+        (self.root / "old").mkdir()
+        main.claim_root(self.root / "old", claimed[:4] + ("EXTRACT",))
+        self.assertEqual(batch("study", digest, "old", configuration="A0")[0], 1)
+        self.assertEqual(calls, [("MSFT", day) for day in dates])
+        self.assertEqual(batch("study", digest, "old", tickers=["MSFT"])[0], 0)
 
     def test_report_follows_workflow_with_final_decision_last(self):
         values = self.runtime.store.read_snapshot().values
-        values.update(
-            {spec.output_keys[0]: agent for agent, spec in AGENT_SPECS.items()}
-        )
+        order = [agent for agent in REPORT_AGENT_ORDER if agent != "single_agent"]
+        self.assertEqual(set(REPORT_AGENT_ORDER), set(AGENT_SPECS))
+        values.update({AGENT_SPECS[agent].output_keys[0]: agent for agent in order})
         report = render_report(values)
         headers = [line for line in report.splitlines() if line.startswith("## ")]
         self.assertEqual(
             headers,
             [
                 "## " + AGENT_SPECS[agent].output_keys[0].replace("_", " ").title()
-                for agent in REPORT_AGENT_ORDER
+                for agent in order
             ],
         )
         self.assertEqual(headers[-1], "## Investment Manager Report")

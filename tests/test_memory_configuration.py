@@ -139,9 +139,9 @@ class MemoryConfigurationTests(unittest.TestCase):
                 str(runtime.context.path("memory", "trader", "history.sqlite3")),
             )
 
-    def test_all_five_adapters_require_runtime_and_use_its_memory(self):
+    def test_all_six_adapters_require_runtime_and_use_its_memory(self):
         paths = list(ROOT.glob("agents/**/memory.py"))
-        self.assertEqual(len(paths), 5)
+        self.assertEqual(len(paths), 6)
         with TemporaryDirectory() as tmp:
             runtime = new_runtime(Path(tmp))
             for path in paths:
