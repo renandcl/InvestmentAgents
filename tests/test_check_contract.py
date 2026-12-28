@@ -243,6 +243,8 @@ class ContractCases(unittest.TestCase):
             ("Recommendation: BUY\nFinal risk-adjusted proposal: Hold", "HOLD"),
             ("Recommendation: BUY\nFinal decision: HOLD, or SELL", None),
             ("Recommendation: BUY\nDecision: HOLD, or SELL on a break", None),
+            ("Recommendation: BUY\nDecision:\nHOLD, or SELL on a break", None),
+            ("Recommendation: BUY\nFinal result: HOLD", "HOLD"),
             ("Decision: HOLD\nBefore the final review, his action: BUY", None),
         ):
             with self.subTest(text):

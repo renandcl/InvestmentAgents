@@ -48,12 +48,12 @@ STAGES = {
 DEBATES = ("research_manager", "risk_manager")
 ACTIONS = ("BUY", "SELL", "HOLD")
 
+DECIDES = r"(?:decision|action|recommendation|verdict|proposal|result)"
 WORD = r"(?:BUY|SELL|HOLD|REJECT(?:ED)?|NO[- ]GO|GO)"
 JOIN = r"(?:[^\w\n]*[/,][^\w\n]*(?:or\b[^\w\n]*)?|[^\w\n]+or\b[^\w\n]*)"
 OPTIONS = re.compile(rf"(?i)\b{WORD}\b(?:{JOIN}\b{WORD}\b)+")
 STATED = re.compile(
-    r"(?i)(?:decision|action|recommendation|verdict|proposal)\W{0,10}"
-    r"\b(BUY|SELL|HOLD|REJECT(?:ED)?|NO[- ]GO)\b"
+    rf"(?i){DECIDES}\W{{0,10}}" r"\b(BUY|SELL|HOLD|REJECT(?:ED)?|NO[- ]GO)\b"
 )
 PROPOSAL = re.compile(
     r"(?im)final transaction proposal(?=[*_ \t]*(?:[:–—-]|$|(?:BUY|SELL|HOLD)\b))"
@@ -61,14 +61,9 @@ PROPOSAL = re.compile(
 )
 BELOW = re.compile(r"(?i)\W*\b(BUY|SELL|HOLD|REJECT(?:ED)?|NO[- ]GO)\b")
 MENU = " (menu) "
-UNDECIDED = re.compile(
-    r"(?i)(?:decision|action|recommendation|verdict|proposal)\W{0,10}menu\)"
-)
+UNDECIDED = re.compile(rf"(?i){DECIDES}\W{{0,10}}menu\)")
 # "Final risk-adjusted decision", but not "after the final review, his decision".
-FINAL = re.compile(
-    r"(?i)\bfinal(?:[ \t-]+\w+){0,3}?[ \t]+"
-    r"(?:decision|action|recommendation|verdict|proposal)"
-)
+FINAL = re.compile(rf"(?i)\bfinal(?:[ \t-]+\w+){{0,3}}?[ \t]+{DECIDES}")
 
 
 # (tool, position of the request, position of its successful reply or None)
@@ -161,9 +156,9 @@ def stated_labels(text: str) -> set[str | None]:
         final = bool(FINAL.search(line))
         if match:
             found.append((final, _norm(match[1])))
-        elif UNDECIDED.search(line) or (
-            final and MENU in line + below * bool(DECISION_HEADING.fullmatch(line))
-        ):
+            continue
+        stated = line + below if DECISION_HEADING.fullmatch(line) else line
+        if UNDECIDED.search(stated) or (final and MENU in stated):
             found.append((final, None))
     if found:
         return {word for final, word in found if final == any(f for f, _ in found)}
