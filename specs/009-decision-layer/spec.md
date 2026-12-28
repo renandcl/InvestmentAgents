@@ -34,10 +34,13 @@ tags, and the statistics of the analysis.
   `temperature` (default 0.0). Every model call sends both. Provenance records them with
   each group's model, base URL and service tier. `main.py` binds an output root to them
   as it does to memory settings, so seeds and configurations never share a root.
-- DL-002: Each model call commits a `usage` event: agent, attempt, input, output and
-  cached tokens, cycles, duration, tool calls and tool errors. Reflection and evidence
-  calls included. Spans carry the run ID. A run's cost is computed from these events
-  alone.
+- DL-002: Each model call attempt commits a `usage` event: agent, invocation, attempt,
+  model, service tier, input tokens (cached ones included), output and cached tokens,
+  duration and error class. Tokens are null when a failed call returned none.
+  Reflection and evidence calls are included, with no invocation. Each tool call commits
+  a `tool` event: agent, invocation, tool, duration and whether it failed. Spans carry
+  the run ID as `run.id`. A run's agent cost is computed from these events alone; the
+  Mem0 worker's own extraction and embedding calls are not covered.
 
 ### Outcomes and labels
 
@@ -126,7 +129,8 @@ tags, and the statistics of the analysis.
 - A1: `A1` runs behave as before; existing tests pass.
 - A2: Two output roots differing only in seed refuse to share a root, and a run records
   seed and temperature in provenance.
-- A3: An offline model's token counts appear as `usage` events.
+- A3: An offline model's token counts appear as `usage` events, a failed attempt
+  included, and its tool calls as `tool` events.
 - A4: The classifier maps a labelled fixture table (refusal, `NO-GO`, two labels, one
   label) to the expected outcomes, and spec 010 grading uses it.
 - A5: With memory `OFF`, a date that fails all attempts is recorded and the next date

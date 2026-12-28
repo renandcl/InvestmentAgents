@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import sqlite3
+import time
 from contextlib import closing
 from typing import TYPE_CHECKING
 
@@ -30,7 +31,6 @@ from runtime.providers.dataset import load_manifest
 from runtime.providers.outcomes import load_outcome
 
 if TYPE_CHECKING:
-    from runtime.core.context import ModelSettings
     from runtime.execution.lifecycle import RunRuntime
 
 LOGGER = logging.getLogger(__name__)
@@ -48,13 +48,31 @@ NO_SITUATION = "Not reported separately; the analysis under review holds its evi
 THINKING = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 
-async def complete(settings: ModelSettings, prompt: str) -> str:
+async def complete(
+    runtime: RunRuntime, agent_id: str, prompt: str, attempt: int
+) -> str:
+    """Ask the agent's own model once and commit the call's usage."""
+    settings = runtime.config.model_for(REFLECTING_AGENTS[agent_id])
+    started = time.monotonic()
     async with AsyncOpenAI(**settings.client_args) as client:
         response = await client.chat.completions.create(
             model=settings.model_id,
             messages=[{"role": "user", "content": prompt}],
             **settings.params,
         )
+    usage = response.usage
+    details = usage.prompt_tokens_details if usage else None
+    runtime.store.record_usage(
+        agent_id=agent_id,
+        invocation_id=None,
+        attempt=attempt,
+        model_id=settings.model_id,
+        service_tier=settings.service_tier,
+        input_tokens=usage.prompt_tokens if usage else None,
+        output_tokens=usage.completion_tokens if usage else None,
+        cached_tokens=(details.cached_tokens or 0) if details else 0,
+        seconds=time.monotonic() - started,
+    )
     return THINKING.sub("", response.choices[0].message.content or "")
 
 
@@ -130,7 +148,7 @@ async def reflect(runtime: RunRuntime) -> None:
         runtime.context.current_date,
     )
     grade = "right" if is_right(decision, outcome.excess_return) else "wrong"
-    for agent_id, group in REFLECTING_AGENTS.items():
+    for agent_id in REFLECTING_AGENTS:
         spec = AGENT_SPECS[agent_id]
         report = state.get(spec.output_keys[0])
         if not report:
@@ -156,7 +174,7 @@ async def reflect(runtime: RunRuntime) -> None:
         )
         text = None
         for attempt in range(1, REFLECTION_ATTEMPTS + 1):
-            reply = await complete(runtime.config.model_for(group), prompt)
+            reply = await complete(runtime, agent_id, prompt, attempt)
             try:
                 text = lesson(reply, ticker, date, outcome.excess_return, grade)
                 break
