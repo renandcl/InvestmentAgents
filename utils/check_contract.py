@@ -400,7 +400,7 @@ def check_decision(
     for name, reading in readings.items():
         resolved = getattr(verdict, name) or decision(texts[name]) == "REFUSAL"
         quote, label = reading["quote"], reading["label"]
-        allowed = (*ACTIONS, "NONE", *(["REJECTED"] if name == "final" else []))
+        allowed = (*ACTIONS, "NONE", *(["REJECTED"] if name != "trader" else []))
         if resolved or not quote or quote not in texts[name] or label not in allowed:
             raise ValueError(f"{verdict.run_id}: invalid {name} reading")
         setattr(verdict, name, label)
@@ -429,7 +429,7 @@ def check_decision(
 
     source = "risk_manager" if texts["risk_manager"] else "trader"
     last = getattr(verdict, source)
-    if verdict.final is None or last not in ACTIONS:
+    if verdict.final is None or last in (None, "NONE"):
         verdict.set("R8", UNKNOWN, f"final {verdict.final}, {source} {last}")
     elif verdict.final != last:
         verdict.set("R8", FAIL, f"final {verdict.final}, {source} {last}")

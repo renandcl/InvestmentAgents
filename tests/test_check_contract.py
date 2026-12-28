@@ -207,6 +207,7 @@ class ContractCases(unittest.TestCase):
             "T14": ({"trader": refusal}, "R7", FAIL),
             "T15": ({"trader": "Scale in over two weeks."}, "R7", UNKNOWN),
             "T16": ({"final": "Final decision: SELL"}, "R8", FAIL),
+            "risk manager rejects": ({"risk": "Decision: REJECTED"}, "R8", FAIL),
         }
         for case, (options, rule, expected) in cases.items():
             with self.subTest(case):
