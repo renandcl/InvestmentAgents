@@ -56,7 +56,8 @@ dimension gets the same three-way verdict on its own row.
   early. The finishing order is that of the reports on record, the last of each stage.
 - DC-005: A decision line is one `utils.analyze_runs` reads: a decision word and a
   label, or a heading with the label below. When any of them says "final", only those
-  count. Menus such as `BUY/SELL/HOLD`, "Buy, Sell, or Hold" and `GO/NO-GO` are not labels. A label right
+  count. Menus such as `BUY/SELL/HOLD`, "Buy, Sell, or Hold" and `GO/NO-GO` are not labels, and a
+  final line that offers only alternatives leaves the report without a label. A label right
   after its decision word is read in any case, because the risk manager's prompt asks
   for "Buy, Sell, or Hold". Without a decision line, the first 600 characters count.
 - DC-006: The trader's label is the one after its last `FINAL TRANSACTION PROPOSAL`,

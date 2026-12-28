@@ -55,8 +55,12 @@ STATED = re.compile(
     r"(?i)(?:decision|action|recommendation|verdict|proposal)\W{0,10}"
     r"\b(BUY|SELL|HOLD|REJECT(?:ED)?|NO[- ]GO)\b"
 )
-PROPOSAL = re.compile(r"(?i)final transaction proposal(?:\W{0,10}\b(BUY|SELL|HOLD)\b)?")
+PROPOSAL = re.compile(
+    r"(?im)final transaction proposal(?=[*_ \t]*(?::|$|(?:BUY|SELL|HOLD)\b))"
+    r"(?:\W{0,10}\b(BUY|SELL|HOLD)\b)?"
+)
 BELOW = re.compile(r"(?i)\W*\b(BUY|SELL|HOLD|REJECT(?:ED)?|NO[- ]GO)\b")
+MENU = " (menu) "
 FINAL = re.compile(r"(?i)\bfinal\b")
 
 
@@ -130,13 +134,18 @@ def _drop_options(match: re.Match[str]) -> str:
     """Remove a menu such as BUY/SELL/HOLD or GO/NO-GO, which decides nothing."""
     words = {_norm(w) for w in re.findall(rf"(?i)\b{WORD}\b", match[0])}
     menu = words == {"GO", "REJECTED"} or len(words - {"GO"}) > 1
-    if not re.search(r"(?i)/|\bor\b", match[0]):
-        menu = len(words) > 2  # "HOLD, SELL on a break" states HOLD
-    return " " if menu else match[0]
+    if "," in match[0]:
+        menu = len(words) > 2  # "HOLD, or SELL on a break" states HOLD
+    if not menu:
+        return match[0]
+    return " " if "GO" in words else MENU
 
 
-def stated_labels(text: str) -> set[str]:
-    """Labels on the report's decision lines; those marked final win when present."""
+def stated_labels(text: str) -> set[str | None]:
+    """Labels on the report's decision lines; those marked final win when present.
+
+    None stands for a final line that offers alternatives without choosing one.
+    """
     body = OPTIONS.sub(_drop_options, text)
     lines = [line.replace("*", "") for line in body.splitlines() if line.strip()]
     found = []
@@ -144,8 +153,11 @@ def stated_labels(text: str) -> set[str]:
         match = STATED.search(line) or (HEADING.search(line) and LABEL.search(line))
         if not match and DECISION_HEADING.fullmatch(line):
             match = BELOW.match(below)
+        final = bool(FINAL.search(line))
         if match:
-            found.append((bool(FINAL.search(line)), _norm(match[1])))
+            found.append((final, _norm(match[1])))
+        elif final and MENU in line + below * bool(DECISION_HEADING.fullmatch(line)):
+            found.append((True, None))
     if found:
         return {word for final, word in found if final == any(f for f, _ in found)}
     return {_norm(word) for word in LABEL.findall(body[:600])}

@@ -240,13 +240,16 @@ class ContractCases(unittest.TestCase):
             ("| **Recommendation** | **Hold** |", "HOLD"),
             ("Decision criteria: BUY / HOLD / SELL", None),
             ("Recommendation: Buy, Sell, or Hold", None),
-            ("Recommendation: HOLD, SELL on a break", "HOLD"),
+            ("Recommendation: BUY\nFinal decision: HOLD, or SELL on a break", "HOLD"),
+            ("Recommendation: BUY\nFinal decision: HOLD or SELL", None),
         ):
             with self.subTest(text):
                 self.assertEqual(read_label(text), expected)
         proposal = "Action: SELL half\nFINAL TRANSACTION PROPOSAL: **HOLD**"
         self.assertEqual(read_trader(proposal), "HOLD")
         self.assertIsNone(read_trader(f"{proposal}\nFINAL TRANSACTION PROPOSAL: none"))
+        prose = f"{proposal}\nThis final transaction proposal preserves capital."
+        self.assertEqual(read_trader(prose), "HOLD")
 
 
 if __name__ == "__main__":
