@@ -134,7 +134,7 @@ def _drop_options(match: re.Match[str]) -> str:
     """Remove a menu such as BUY/SELL/HOLD or GO/NO-GO, which decides nothing."""
     words = {_norm(w) for w in re.findall(rf"(?i)\b{WORD}\b", match[0])}
     menu = words == {"GO", "REJECTED"} or len(words - {"GO"}) > 1
-    qualified = re.match(r"[*_ \t]+\w", match.string[match.end() :])
+    qualified = re.match(r"[*_ \t]+\(?\w", match.string[match.end() :])
     if "," in match[0] and qualified:
         menu = len(words) > 2  # "HOLD, or SELL on a break" states HOLD
     if not menu:
@@ -154,7 +154,7 @@ def stated_labels(text: str) -> set[str | None]:
         match = STATED.search(line) or (HEADING.search(line) and LABEL.search(line))
         if not match and DECISION_HEADING.fullmatch(line):
             match = BELOW.match(below)
-        final = bool(FINAL.search(line) and HEADING.search(line))
+        final = bool(FINAL.search(line) and (match or HEADING.search(line)))
         if match:
             found.append((final, _norm(match[1])))
         elif final and MENU in line + below * bool(DECISION_HEADING.fullmatch(line)):
