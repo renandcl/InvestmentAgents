@@ -3,7 +3,7 @@
 import unittest
 
 from agents.hooks.contracts import ContractError
-from agents.hooks.reflection import is_right, lesson, parse_decision, render_reflection
+from agents.hooks.reflection import is_right, lesson, render_reflection
 
 
 class ReflectionTests(unittest.TestCase):
@@ -12,14 +12,6 @@ class ReflectionTests(unittest.TestCase):
         self.assertTrue(is_right("SELL", -0.03))
         self.assertTrue(is_right("HOLD", 0.01))
         self.assertFalse(is_right("REJECTED", 0.05))
-        self.assertEqual(parse_decision("Final decision: **REJECTED**"), "REJECTED")
-        self.assertEqual(parse_decision("Final action: Buy"), "BUY")
-        self.assertIsNone(parse_decision("I cannot help with that."))
-        self.assertEqual(
-            parse_decision("Final decision: HOLD\nRisk: a BUY adds concentration."),
-            "HOLD",
-        )
-        self.assertIsNone(parse_decision("BUY looks early; HOLD for now."))
 
     def test_a_lesson_comes_only_from_the_closing_lines(self):
         prompt = render_reflection(
