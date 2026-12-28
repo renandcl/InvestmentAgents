@@ -18,6 +18,7 @@ from agents.debates.state import RoundContext
 from agents.hooks.contracts import ContractError
 from runtime.core.errors import RunContextMismatch, RunContextRequired
 from runtime.execution.lifecycle import RunRuntime
+from runtime.execution.usage import UsageRecorder
 
 if TYPE_CHECKING:
     from strands.hooks import AfterModelCallEvent
@@ -115,6 +116,11 @@ def _empty(message: Message) -> bool:
 class ProviderRetryStrategy(ModelRetryStrategy):
     """Also retries provider failures: an HTTP 500 within a stream, or an empty reply."""
 
+    @property
+    def attempt(self) -> int:
+        """Attempt number, from 1, of the model call in progress."""
+        return self._current_attempt + 1
+
     def is_retryable(self, exception: Exception) -> bool:
         if isinstance(exception, APIStatusError):
             return exception.status_code >= 500
@@ -140,7 +146,14 @@ class RunAgent(Agent):
         self.runtime = require_runtime(runtime)
         self._invocation_gate = InvocationGate()
         self._active_invocation: Invocation | None = None
-        super().__init__(retry_strategy=ProviderRetryStrategy(), **kwargs)
+        retry = ProviderRetryStrategy()
+        super().__init__(
+            retry_strategy=retry,
+            trace_attributes={"run.id": runtime.context.run_id},
+            **kwargs,
+        )
+        # Added last: after-call hooks run in reverse, so this precedes the retry.
+        self.hooks.add_hook(UsageRecorder(runtime.store, retry))
 
     def _prepare_invocation(
         self, invocation_state: dict[str, Any] | None

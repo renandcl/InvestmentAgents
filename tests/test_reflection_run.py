@@ -161,7 +161,7 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
         events = self.reflections(runs[2])
         self.assertEqual([event["agent_id"] for event in events], ["single_agent"])
         self.assertIsNotNone(events[0]["lesson"])
-        self.assertNotIn("None", self.complete.await_args.args[1])
+        self.assertNotIn("None", self.complete.await_args.args[2])
 
     async def test_a_run_ignores_decisions_of_another_configuration(self) -> None:
         runs = await self.chain("Final decision: BUY", (), last=Configuration.A0)

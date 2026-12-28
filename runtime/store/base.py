@@ -312,6 +312,63 @@ class StoreBase:
             self._running(db)
             self._event(db, "reflection", details)
 
+    def record_usage(
+        self,
+        *,
+        agent_id: str,
+        invocation_id: str | None,
+        attempt: int,
+        model_id: str,
+        service_tier: str,
+        input_tokens: int | None,
+        output_tokens: int | None,
+        cached_tokens: int,
+        seconds: float,
+        error: str | None = None,
+    ) -> None:
+        """Commit one model call attempt; tokens are None when it returned no usage."""
+        self._record_call(
+            "usage",
+            {
+                "agent_id": agent_id,
+                "invocation_id": invocation_id,
+                "attempt": attempt,
+                "model_id": model_id,
+                "service_tier": service_tier,
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "cached_tokens": cached_tokens,
+                "seconds": seconds,
+                "error": error,
+            },
+        )
+
+    def record_tool_call(
+        self,
+        *,
+        agent_id: str,
+        invocation_id: str,
+        tool: str,
+        seconds: float | None,
+        failed: bool,
+    ) -> None:
+        """Commit one tool call, sub-agent calls included."""
+        self._record_call(
+            "tool",
+            {
+                "agent_id": agent_id,
+                "invocation_id": invocation_id,
+                "tool": tool,
+                "seconds": seconds,
+                "failed": failed,
+            },
+        )
+
+    def _record_call(self, kind: str, details: Mapping[str, Any]) -> None:
+        with self._transaction(write=True) as db:
+            self._running(db)
+            self._event(db, kind, details)
+
     def transition(
         self,
         expected_status: str,
