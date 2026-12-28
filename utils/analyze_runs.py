@@ -19,10 +19,18 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from runtime.core.context import Configuration
+
 ROOT = Path(__file__).resolve().parents[1]
 LABEL = re.compile(r"\b(BUY|SELL|HOLD|REJECT(?:ED)?|NO[- ]GO)\b")
+LABEL_LINE = re.compile(rf"\W*{LABEL.pattern}")
 ENUM = re.compile(r"BUY\s*/\s*SELL\s*/\s*HOLD(\s*/\s*REJECT(ED)?)?", re.I)
 HEADING = re.compile(r"(?i)decision|action|recommendation|verdict|result")
+# A line that is only a decision heading; "Price action" and "Earnings results" are not.
+DECISION_HEADING = re.compile(
+    r"(?i)[\W\d]*(?:(?:final|overall|trading|trade|execution|investment|transaction)\s+)*"
+    r"(?:decision|action|recommendation|verdict)\W*"
+)
 REFUSAL = re.compile(r"(?i)i[’']?m sorry|i can[’']?t|sorry")
 POSITION = {"BUY": 1, "SELL": -1}
 SPAN_SQL = """select trace_id, span_id, parent_span_id, name, status,
@@ -38,18 +46,15 @@ def decision(text: str) -> str:
     if REFUSAL.match(text.strip()[:200]):
         return "REFUSAL"
     body = ENUM.sub(" ", text)
-    for line in body.splitlines():
-        if HEADING.search(line) and (m := LABEL.search(line.replace("*", ""))):
+    lines = [line.replace("*", "") for line in body.splitlines() if line.strip()]
+    for line in lines:
+        if HEADING.search(line) and (m := LABEL.search(line)):
             return _norm(m.group(1))
-    if m := LABEL.search(body[:600]):
-        return _norm(m.group(1))
-    # A heading may put its label on the next line.
-    lines = [line.replace("*", "").strip() for line in body.splitlines()]
-    lines = [line for line in lines if line]
-    for line, following in zip(lines, lines[1:]):
-        if HEADING.search(line) and (m := LABEL.match(following)):
+    for line, below in zip(lines, lines[1:]):
+        if DECISION_HEADING.fullmatch(line) and (m := LABEL_LINE.match(below)):
             return _norm(m.group(1))
-    return "UNPARSED"
+    m = LABEL.search(body[:600])
+    return _norm(m.group(1)) if m else "UNPARSED"
 
 
 def _norm(label: str) -> str:
@@ -64,12 +69,14 @@ def load_runs(output_root: Path) -> list[dict[str, Any]]:
     runs = []
     for db in sorted(output_root.glob("*/*/run.sqlite3")):
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-        identity, status, started, finished, error = con.execute(
-            "select identity, status, started_at, finished_at, primary_error from run"
+        identity, config, status, started, finished, error = con.execute(
+            "select identity, config, status, started_at, finished_at, primary_error"
+            " from run"
         ).fetchone()
         state = dict(con.execute("select key, value from state"))
         con.close()
         ident = json.loads(identity)
+        single_agent = json.loads(config).get("configuration") == Configuration.A0
         path = db.parent / "misses.json"
         misses = json.loads(path.read_text())["misses"] if path.exists() else []
         runs.append(
@@ -82,7 +89,9 @@ def load_runs(output_root: Path) -> list[dict[str, Any]]:
                 "finished": finished,
                 "error": json.loads(error) if error else None,
                 "decision": decision(state.get("investment_manager_report") or ""),
-                "trader": decision(state.get("trader_report") or ""),
+                "trader": (
+                    None if single_agent else decision(state.get("trader_report") or "")
+                ),
                 "misses": sorted({f"{m['tool']}:{m['reason']}" for m in misses}),
             }
         )
@@ -143,16 +152,13 @@ def leakage(dataset: Path) -> dict[str, int]:
     return dict(late)
 
 
-def ratio(value: float, by: float) -> float | None:
-    """`value / by`, or None when the sample leaves the ratio undefined."""
-    return value / by if by else None
+def summary(values: list[float]) -> dict[str, float]:
+    mean, sd = st.mean(values), st.stdev(values)
+    return {"n": len(values), "mean": mean, "t": mean / (sd / math.sqrt(len(values)))}
 
 
-def summary(values: list[float]) -> dict[str, float | None]:
-    n = len(values)
-    mean = st.mean(values) if n else None
-    sd = st.stdev(values) if n > 1 else 0.0
-    return {"n": n, "mean": mean, "t": ratio(mean, sd / math.sqrt(n)) if n else None}
+def ratio(value: float, by: float | None, scale: float = 1.0) -> float | None:
+    return value / by * scale if by else None
 
 
 def portfolio(
@@ -185,16 +191,17 @@ def indicators(weekly: list[float], turnover: list[float]) -> dict[str, float | 
         equity *= 1 + r
         peak = max(peak, equity)
         drawdown = min(drawdown, equity / peak - 1)
-    n, mean, sd = len(weekly), st.mean(weekly), st.stdev(weekly)
+    n, mean = len(weekly), st.mean(weekly)
+    sd = st.stdev(weekly) if n > 1 else None
     downside = math.sqrt(sum(min(0, r) ** 2 for r in weekly) / n)
     annual = equity ** (52 / n) - 1
     gains, losses = sum(r for r in weekly if r > 0), -sum(r for r in weekly if r < 0)
     return {
         "cumulative": equity - 1,
         "annual": annual,
-        "volatility": sd * math.sqrt(52),
-        "sharpe": ratio(mean * math.sqrt(52), sd),
-        "sortino": ratio(mean * math.sqrt(52), downside),
+        "volatility": sd * math.sqrt(52) if sd is not None else None,
+        "sharpe": ratio(mean, sd, math.sqrt(52)),
+        "sortino": ratio(mean, downside, math.sqrt(52)),
         "max_drawdown": drawdown,
         "calmar": ratio(annual, abs(drawdown)),
         "up_weeks": sum(r > 0 for r in weekly) / n,
@@ -215,6 +222,7 @@ def performance(ok: list[dict[str, Any]], scoring: Path, bps: float) -> dict[str
             k: POSITION.get(r["decision"], 0) for k, r in runs.items()
         },
         "harness_long_only": {k: int(r["decision"] == "BUY") for k, r in runs.items()},
+        "trader_long_short": {k: POSITION.get(r["trader"], 0) for k, r in runs.items()},
         "always_long": {k: 1 for k in runs},
         "momentum": {
             (t, d): 0 if i == 0 else (1 if ret[(t, dates[i - 1])] > 0 else -1)
@@ -222,10 +230,8 @@ def performance(ok: list[dict[str, Any]], scoring: Path, bps: float) -> dict[str
             for i, d in enumerate(dates)
         },
     }
-    if any(r["trader"] != "MISSING" for r in ok):  # A0 has no trader.
-        signals["trader_long_short"] = {
-            k: POSITION.get(r["trader"], 0) for k, r in runs.items()
-        }
+    if not all(r["trader"] for r in ok):
+        del signals["trader_long_short"]
     rows = [runs[k] for k in sorted(runs)]
     strategy = [POSITION.get(r["decision"], 0) * r["return"] for r in rows]
     directional = [r for r in rows if r["decision"] in POSITION]
@@ -238,11 +244,12 @@ def performance(ok: list[dict[str, Any]], scoring: Path, bps: float) -> dict[str
             rng.shuffle(labels)
             shuffled += [w * r["return"] for w, r in zip(labels, own)]
         beats += st.mean(shuffled) >= st.mean(strategy)
+    returns = {
+        d: [r["return"] for r in rows if r["decision"] == d]
+        for d in ("BUY", "SELL", "HOLD")
+    }
     result: dict[str, Any] = {
-        "by_decision": {
-            d: summary([r["return"] for r in rows if r["decision"] == d])
-            for d in ("BUY", "SELL", "HOLD")
-        },
+        "by_decision": {d: summary(v) for d, v in returns.items() if len(v) > 1},
         "hit_rate": ratio(
             sum((r["return"] > 0) == (r["decision"] == "BUY") for r in directional),
             len(directional),
@@ -284,7 +291,9 @@ def main() -> None:
         "decisions": dict(Counter(r["decision"] for r in ok)),
         "trader_to_manager": {
             f"{a}->{b}": n
-            for (a, b), n in Counter((r["trader"], r["decision"]) for r in ok).items()
+            for (a, b), n in Counter(
+                (r["trader"], r["decision"]) for r in ok if r["trader"]
+            ).items()
         },
         "failures": dict(
             Counter(

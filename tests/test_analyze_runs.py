@@ -1,55 +1,112 @@
-"""Offline checks of the batch analysis on A0 runs, which have no trader report."""
-
-from __future__ import annotations
-
 import json
+import sqlite3
 import unittest
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
 
-from utils.analyze_runs import decision, performance
+from utils.analyze_runs import decision, load_runs, performance
 
-DATES = ("2026-01-02", "2026-01-09", "2026-01-16")
-
-
-def analyze(trader: str) -> dict[str, Any]:
-    runs = [
-        {"ticker": "AAPL", "date": date, "decision": label, "trader": trader}
-        for date, label in zip(DATES, ("BUY", "HOLD", "BUY"))
-    ]
-    scores = [
-        {"ticker": "AAPL", "date": date, "execution_close": 100.0, "exit_close": close}
-        for date, close in zip(DATES, (104.0, 99.0, 98.0))
-    ]
-    with TemporaryDirectory() as folder:
-        scoring = Path(folder) / "scoring.json"
-        scoring.write_text(json.dumps(scores), encoding="utf-8")
-        return performance(runs, scoring, 10.0)
+DATES = ("2026-01-09", "2026-01-16", "2026-01-23")
+CALLS = {"AAPL": ("BUY", "HOLD", "BUY"), "MSFT": ("HOLD", "HOLD", "HOLD")}
+CLOSES = (110.0, 90.0, 105.0)
 
 
 class AnalyzeRunsTests(unittest.TestCase):
-    def test_a_label_below_its_heading_is_read(self) -> None:
-        filler = "Evidence. " * 80
-        for text, expected in (
-            (f"{filler}\n### Final Execution Decision\n\n**BUY** - approved", "BUY"),
-            (f"{filler}\n### Final Decision\nWe would not BUY here.", "UNPARSED"),
-            (f"{filler}\nRecommendation: HOLD\n### Decision\nBUY", "HOLD"),
+    def test_a_label_is_read_on_or_below_its_heading(self):
+        analysis = "Weekly prices and filings. " * 40
+        for report, expected in (
+            (f"{analysis}\n### Final decision\n\n**BUY**\n", "BUY"),
+            (f"{analysis}\n**Action:**\n- SELL half the position", "SELL"),
+            (f"{analysis}\nFinal decision: HOLD\nBUY adds risk.", "HOLD"),
+            (f"{analysis}\n### Final decision\nThe HOLD case is weak.", "UNPARSED"),
+            (
+                f"{analysis}\n### Price action\n**SELL** pressure eased."
+                "\n### Final decision: **BUY**",
+                "BUY",
+            ),
+            (
+                f"{analysis}\n### Price action\n**SELL** pressure eased."
+                "\n### Final decision\n**BUY**",
+                "BUY",
+            ),
+            (
+                f"{analysis}\n### Earnings Results\nBUY ratings increased."
+                "\n### Final Execution Decision\n**HOLD**",
+                "HOLD",
+            ),
+            (
+                f"Consensus: SELL\n{analysis}\n### Final Execution Decision\n**HOLD**",
+                "HOLD",
+            ),
         ):
             with self.subTest(expected=expected):
-                self.assertEqual(decision(text), expected)
+                self.assertEqual(decision(report), expected)
 
-    def test_a0_runs_are_scored_without_a_trader_portfolio(self) -> None:
-        result = analyze("MISSING")
+    def test_a_single_agent_batch_is_scored_without_a_trader(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            scoring = []
+            for ticker, calls in CALLS.items():
+                for date, call, close in zip(DATES, calls, CLOSES):
+                    run = root / ticker / date
+                    run.mkdir(parents=True)
+                    with closing(sqlite3.connect(run / "run.sqlite3")) as db, db:
+                        db.execute(
+                            "CREATE TABLE run (identity, config, status, started_at,"
+                            " finished_at, primary_error)"
+                        )
+                        db.execute(
+                            "INSERT INTO run VALUES (?, ?, 'SUCCEEDED', '', '', NULL)",
+                            (
+                                json.dumps({"ticker": ticker, "current_date": date}),
+                                json.dumps({"configuration": "A0"}),
+                            ),
+                        )
+                        db.execute("CREATE TABLE state (key, value)")
+                        db.execute(
+                            "INSERT INTO state VALUES ('investment_manager_report', ?)",
+                            [f"Decision: {call}"],
+                        )
+                    scoring.append(
+                        {
+                            "ticker": ticker,
+                            "date": date,
+                            "execution_close": 100.0,
+                            "exit_close": close,
+                        }
+                    )
+            path = root / "scoring.json"
+            path.write_text(json.dumps(scoring), encoding="utf-8")
+            result = performance(load_runs(root), path, bps=10.0)
+
         self.assertNotIn("trader_long_short", result["pooled"])
-        self.assertIn("harness_long_short", result["pooled"])
-        self.assertEqual(
-            result["by_decision"]["SELL"], {"n": 0, "mean": None, "t": None}
-        )
-        self.assertIsNone(result["by_decision"]["HOLD"]["t"])
+        self.assertEqual(set(result["by_decision"]), {"BUY", "HOLD"})
+        self.assertIsNotNone(result["pooled"]["harness_long_short"]["sharpe"])
+        flat = result["per_ticker"]["harness_long_short"]["MSFT"]
+        self.assertIsNone(flat["sharpe"])
 
-    def test_a1_runs_keep_the_trader_portfolio(self) -> None:
-        self.assertIn("trader_long_short", analyze("BUY")["pooled"])
+    def test_flat_and_one_week_batches_are_scored(self):
+        for label, dates in (("HOLD", DATES), ("BUY", DATES[:1])):
+            with self.subTest(label=label), TemporaryDirectory() as temporary:
+                runs = [
+                    {"ticker": "AAPL", "date": date, "decision": label, "trader": None}
+                    for date in dates
+                ]
+                scoring = [
+                    {
+                        "ticker": "AAPL",
+                        "date": date,
+                        "execution_close": 100.0,
+                        "exit_close": close,
+                    }
+                    for date, close in zip(dates, CLOSES)
+                ]
+                path = Path(temporary) / "scoring.json"
+                path.write_text(json.dumps(scoring), encoding="utf-8")
+                result = performance(runs, path, bps=10.0)
+                self.assertEqual(result["hit_rate"], None if label == "HOLD" else 1.0)
+                self.assertIsNone(result["pooled"]["harness_long_short"]["sharpe"])
 
 
 if __name__ == "__main__":
