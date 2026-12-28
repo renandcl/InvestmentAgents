@@ -57,6 +57,7 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
         first_decision: str,
         replies: tuple[str, ...] = ("No closing lines.", REFLECTION),
         configuration: Configuration = Configuration.A1,
+        last: Configuration | None = None,
     ) -> list[RunRuntime]:
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -72,7 +73,7 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
                 self.runtime = runtime
 
             async def invoke_async(self, message: str) -> SimpleNamespace:
-                if configuration == Configuration.A0:
+                if self.runtime.config.configuration == Configuration.A0:
                     publish(self.runtime.store, "single_agent", next(decisions))
                 else:
                     publish(self.runtime.store, "trader", "Plan")
@@ -110,7 +111,9 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
                         date,
                         output_root=root / "runs",
                         memory_style=MemoryStyle.REFLECT,
-                        configuration=configuration,
+                        configuration=(
+                            last if last and date == DATES[2] else configuration
+                        ),
                         dataset_id="study",
                         dataset_hash=digest,
                         dataset_root=root / "datasets",
@@ -159,6 +162,10 @@ class ReflectionRunTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([event["agent_id"] for event in events], ["single_agent"])
         self.assertIsNotNone(events[0]["lesson"])
         self.assertNotIn("None", self.complete.await_args.args[1])
+
+    async def test_a_run_ignores_decisions_of_another_configuration(self) -> None:
+        runs = await self.chain("Final decision: BUY", (), last=Configuration.A0)
+        self.assertEqual(self.reflections(runs[2]), [])
 
     async def test_two_malformed_reflections_skip_the_lesson(self) -> None:
         runs = await self.chain("Final decision: BUY", ("No closing lines.",) * 2)

@@ -41,8 +41,15 @@ def decision(text: str) -> str:
     for line in body.splitlines():
         if HEADING.search(line) and (m := LABEL.search(line.replace("*", ""))):
             return _norm(m.group(1))
-    m = LABEL.search(body[:600])
-    return _norm(m.group(1)) if m else "UNPARSED"
+    if m := LABEL.search(body[:600]):
+        return _norm(m.group(1))
+    # A heading may put its label on the next line.
+    lines = [line.replace("*", "").strip() for line in body.splitlines()]
+    lines = [line for line in lines if line]
+    for line, following in zip(lines, lines[1:]):
+        if HEADING.search(line) and (m := LABEL.match(following)):
+            return _norm(m.group(1))
+    return "UNPARSED"
 
 
 def _norm(label: str) -> str:
@@ -136,9 +143,16 @@ def leakage(dataset: Path) -> dict[str, int]:
     return dict(late)
 
 
-def summary(values: list[float]) -> dict[str, float]:
-    mean, sd = st.mean(values), st.stdev(values)
-    return {"n": len(values), "mean": mean, "t": mean / (sd / math.sqrt(len(values)))}
+def ratio(value: float, by: float) -> float | None:
+    """`value / by`, or None when the sample leaves the ratio undefined."""
+    return value / by if by else None
+
+
+def summary(values: list[float]) -> dict[str, float | None]:
+    n = len(values)
+    mean = st.mean(values) if n else None
+    sd = st.stdev(values) if n > 1 else 0.0
+    return {"n": n, "mean": mean, "t": ratio(mean, sd / math.sqrt(n)) if n else None}
 
 
 def portfolio(
@@ -164,7 +178,7 @@ def portfolio(
     return out, turnover
 
 
-def indicators(weekly: list[float], turnover: list[float]) -> dict[str, float]:
+def indicators(weekly: list[float], turnover: list[float]) -> dict[str, float | None]:
     equity = peak = 1.0
     drawdown = 0.0
     for r in weekly:
@@ -179,12 +193,12 @@ def indicators(weekly: list[float], turnover: list[float]) -> dict[str, float]:
         "cumulative": equity - 1,
         "annual": annual,
         "volatility": sd * math.sqrt(52),
-        "sharpe": mean / sd * math.sqrt(52),
-        "sortino": mean / downside * math.sqrt(52),
+        "sharpe": ratio(mean * math.sqrt(52), sd),
+        "sortino": ratio(mean * math.sqrt(52), downside),
         "max_drawdown": drawdown,
-        "calmar": annual / abs(drawdown),
+        "calmar": ratio(annual, abs(drawdown)),
         "up_weeks": sum(r > 0 for r in weekly) / n,
-        "profit_factor": gains / losses,
+        "profit_factor": ratio(gains, losses),
         "turnover": sum(turnover) / n * 52,
     }
 
@@ -201,7 +215,6 @@ def performance(ok: list[dict[str, Any]], scoring: Path, bps: float) -> dict[str
             k: POSITION.get(r["decision"], 0) for k, r in runs.items()
         },
         "harness_long_only": {k: int(r["decision"] == "BUY") for k, r in runs.items()},
-        "trader_long_short": {k: POSITION.get(r["trader"], 0) for k, r in runs.items()},
         "always_long": {k: 1 for k in runs},
         "momentum": {
             (t, d): 0 if i == 0 else (1 if ret[(t, dates[i - 1])] > 0 else -1)
@@ -209,6 +222,10 @@ def performance(ok: list[dict[str, Any]], scoring: Path, bps: float) -> dict[str
             for i, d in enumerate(dates)
         },
     }
+    if any(r["trader"] != "MISSING" for r in ok):  # A0 has no trader.
+        signals["trader_long_short"] = {
+            k: POSITION.get(r["trader"], 0) for k, r in runs.items()
+        }
     rows = [runs[k] for k in sorted(runs)]
     strategy = [POSITION.get(r["decision"], 0) * r["return"] for r in rows]
     directional = [r for r in rows if r["decision"] in POSITION]
@@ -226,10 +243,10 @@ def performance(ok: list[dict[str, Any]], scoring: Path, bps: float) -> dict[str
             d: summary([r["return"] for r in rows if r["decision"] == d])
             for d in ("BUY", "SELL", "HOLD")
         },
-        "hit_rate": sum(
-            (r["return"] > 0) == (r["decision"] == "BUY") for r in directional
-        )
-        / len(directional),
+        "hit_rate": ratio(
+            sum((r["return"] > 0) == (r["decision"] == "BUY") for r in directional),
+            len(directional),
+        ),
         "up_week_base_rate": sum(r["return"] > 0 for r in rows) / len(rows),
         "permutation_p": beats / 5000,
         "pooled": {},
