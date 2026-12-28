@@ -19,11 +19,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from agents.hooks.outcome import DECISION_HEADING, HEADING, LABEL
 from agents.hooks.specs import AGENT_SPECS
 from runtime.providers.dataset import load_manifest
 from runtime.providers.timecut import admit, parse_instant
 from runtime.store.artifacts import hash_file
-from utils.analyze_runs import DECISION_HEADING, HEADING, LABEL, ROOT, decision
+from utils.analyze_runs import ROOT, decision
 
 PASS, FAIL, UNKNOWN, SKIP = "compliant", "non-compliant", "undetermined", "n/a"
 DIMENSIONS = {

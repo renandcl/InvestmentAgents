@@ -11,7 +11,6 @@ import argparse
 import json
 import math
 import random
-import re
 import sqlite3
 import statistics as st
 from collections import Counter, defaultdict
@@ -19,19 +18,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from agents.hooks.outcome import OutcomeLabel, classify_report
 from runtime.core.context import Configuration
 
 ROOT = Path(__file__).resolve().parents[1]
-LABEL = re.compile(r"\b(BUY|SELL|HOLD|REJECT(?:ED)?|NO[- ]GO)\b")
-LABEL_LINE = re.compile(rf"\W*{LABEL.pattern}")
-ENUM = re.compile(r"BUY\s*/\s*SELL\s*/\s*HOLD(\s*/\s*REJECT(ED)?)?", re.I)
-HEADING = re.compile(r"(?i)decision|action|recommendation|verdict|result")
-# A line that is only a decision heading; "Price action" and "Earnings results" are not.
-DECISION_HEADING = re.compile(
-    r"(?i)[\W\d]*(?:(?:final|overall|trading|trade|execution|investment|transaction)\s+)*"
-    r"(?:decision|action|recommendation|verdict)\W*"
-)
-REFUSAL = re.compile(r"(?i)i[’']?m sorry|i can[’']?t|sorry")
 POSITION = {"BUY": 1, "SELL": -1}
 SPAN_SQL = """select trace_id, span_id, parent_span_id, name, status,
   json_extract(content, '$.attributes."gen_ai.usage.input_tokens"'),
@@ -41,24 +31,11 @@ SPAN_SQL = """select trace_id, span_id, parent_span_id, name, status,
 
 
 def decision(text: str) -> str:
-    if not text:
-        return "MISSING"
-    if REFUSAL.match(text.strip()[:200]):
-        return "REFUSAL"
-    body = ENUM.sub(" ", text)
-    lines = [line.replace("*", "") for line in body.splitlines() if line.strip()]
-    for line in lines:
-        if HEADING.search(line) and (m := LABEL.search(line)):
-            return _norm(m.group(1))
-    for line, below in zip(lines, lines[1:]):
-        if DECISION_HEADING.fullmatch(line) and (m := LABEL_LINE.match(below)):
-            return _norm(m.group(1))
-    m = LABEL.search(body[:600])
-    return _norm(m.group(1)) if m else "UNPARSED"
-
-
-def _norm(label: str) -> str:
-    return "REJECT" if label.startswith(("REJECT", "NO")) else label
+    """The stated label, or why there is none."""
+    outcome = classify_report(text)
+    if outcome.label == OutcomeLabel.FAILURE:
+        return outcome.cause.upper()
+    return "REJECT" if outcome.label == OutcomeLabel.REJECTED else outcome.label.value
 
 
 def _ms(stamp: str) -> float:
