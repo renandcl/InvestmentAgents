@@ -36,7 +36,9 @@ REFLECTING_AGENTS = {
     "research_manager": "RESEARCHERS",
     "trader": "TRADERS",
     "risk_manager": "RISK_MANAGERS",
+    "single_agent": "INVESTMENT_MANAGER",
 }
+NO_SITUATION = "Not reported separately; the analysis under review holds its evidence."
 THINKING = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 
@@ -120,15 +122,17 @@ async def reflect(runtime: RunRuntime) -> None:
         runtime.context.current_date,
     )
     grade = "right" if is_right(decision, outcome.excess_return) else "wrong"
-    situation = "\n\n".join(
-        f"{label}: {state.get(key)}"
-        for label, key in SITUATION
-        if key.endswith("_report")
-    )
     for agent_id, group in REFLECTING_AGENTS.items():
-        report = state.get(AGENT_SPECS[agent_id].output_keys[0])
+        spec = AGENT_SPECS[agent_id]
+        report = state.get(spec.output_keys[0])
         if not report:
             continue  # The agent did not run for D: nothing to reflect on.
+        # Only the analyst reports this agent's contract reads; A0 has none.
+        situation = "\n\n".join(
+            f"{label}: {state.get(key)}"
+            for label, key in SITUATION
+            if key.endswith("_report") and (label, key) in spec.memory.query_fields
+        )
         prompt = render_reflection(
             role=agent_id.replace("_", " "),
             ticker=ticker,
@@ -139,7 +143,7 @@ async def reflect(runtime: RunRuntime) -> None:
             benchmark_return=outcome.benchmark_return,
             excess_return=outcome.excess_return,
             grade=grade,
-            situation=situation,
+            situation=situation or NO_SITUATION,
             report=report,
         )
         text = None

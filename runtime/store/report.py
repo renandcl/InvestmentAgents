@@ -25,6 +25,7 @@ REPORT_AGENT_ORDER = (
     "conservative_risk_analyst",
     "neutral_risk_analyst",
     "risk_manager",
+    "single_agent",
     "investment_manager",
 )
 
@@ -37,9 +38,11 @@ def render_report(values: Mapping[str, Any]) -> str:
         REPORT_DISCLAIMER,
     ]
     # One section per declared agent output; aliases are not duplicate sections.
+    shown: set[str] = set()
     for agent_id in REPORT_AGENT_ORDER:
         spec = AGENT_SPECS[agent_id]
         key = spec.output_keys[0]
-        if key in values:
+        if key in values and key not in shown:
             parts.append(f"## {key.replace('_', ' ').title()}\n\n{values[key]}")
+            shown.update(spec.output_keys)
     return "\n\n".join(parts) + "\n"

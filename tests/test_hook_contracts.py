@@ -63,7 +63,7 @@ class HookContractTests(unittest.TestCase):
 
     def test_every_agent_selects_one_matching_valid_contract(self):
         adapters = list((ROOT / "agents").rglob("hook.py"))
-        self.assertEqual(len(adapters), 14)
+        self.assertEqual(len(adapters), 15)
         selected = set()
         outputs = set()
         for path in adapters:
@@ -73,7 +73,11 @@ class HookContractTests(unittest.TestCase):
             with self.subTest(agent=spec.agent_id):
                 self.assertIsInstance(hook, AgentLifecycleHooks)
                 self.assertEqual(spec.prompt_path.parent, path.parent)
-                self.assertFalse(outputs.intersection(spec.output_keys))
+                # Only A0's single agent shares a key: A1's final decision alias.
+                self.assertLessEqual(
+                    outputs.intersection(spec.output_keys),
+                    {"investment_manager_report"},
+                )
                 outputs.update(spec.output_keys)
                 selected.add(spec.agent_id)
         self.assertEqual(selected, set(AGENT_SPECS))

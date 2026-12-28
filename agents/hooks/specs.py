@@ -81,6 +81,15 @@ AGENT_SPECS = {
         prompt_bindings=IDENTITY_BINDINGS,
         output_keys=("investment_manager_report",),
     ),
+    # Configuration A0's only agent; its alias feeds the readers of the final decision.
+    "single_agent": AgentSpec(
+        agent_id="single_agent",
+        prompt_path=AGENTS_ROOT / "single_agent/prompt.txt",
+        inputs=IDENTITY,
+        prompt_bindings=IDENTITY_BINDINGS + bindings("past_memories"),
+        output_keys=("single_agent_report", "investment_manager_report"),
+        memory=MemoryPolicy(SITUATION[:2], "Single Agent Decision"),
+    ),
     "bull_researcher": AgentSpec(
         agent_id="bull_researcher",
         prompt_path=AGENTS_ROOT / "researchers/bull/prompt.txt",

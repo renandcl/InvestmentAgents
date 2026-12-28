@@ -7,7 +7,13 @@ import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from runtime.core.context import REPO_ROOT, MemoryMode, MemoryStyle, RunConfig
+from runtime.core.context import (
+    REPO_ROOT,
+    Configuration,
+    MemoryMode,
+    MemoryStyle,
+    RunConfig,
+)
 from runtime.core.logging import configure_logging
 from runtime.core.telemetry import configure_tracing
 from runtime.execution.lifecycle import create_run
@@ -16,7 +22,11 @@ if TYPE_CHECKING:
     from runtime.core.types import AgentFactory, RunResult
 
 
-def run_example(agent_factory: AgentFactory, required_report_key: str) -> RunResult:
+def run_example(
+    agent_factory: AgentFactory,
+    required_report_key: str,
+    configuration: Configuration = Configuration.A1,
+) -> RunResult:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ticker", default="AAPL")
     parser.add_argument("--date", default="2025-08-01")
@@ -48,6 +58,7 @@ def run_example(agent_factory: AgentFactory, required_report_key: str) -> RunRes
             dataset_id=args.dataset_id,
             dataset_hash=args.dataset_hash,
             dataset_root=args.dataset_root,
+            configuration=configuration,
             **options,
         )
     )

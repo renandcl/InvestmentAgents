@@ -370,9 +370,11 @@ class SDKIsolationTests(unittest.IsolatedAsyncioTestCase):
                 )
         self.assertEqual(result.status, "SUCCEEDED")
         state = json.loads(result.state_path.read_text(encoding="utf-8"))
-        for spec in AGENT_SPECS.values():
-            for key in spec.output_keys:
+        a1_agents = set(AGENT_SPECS) - {"single_agent"}
+        for agent_id in a1_agents:
+            for key in AGENT_SPECS[agent_id].output_keys:
                 self.assertIn(key, state)
+        self.assertNotIn("single_agent_report", state)
         self.assertEqual(state["trader_report"], state["trader_investment_plan"])
         self.assertEqual(state["risk_manager_report"], state["final_trade_decision"])
         self.assertEqual(
@@ -397,7 +399,7 @@ class SDKIsolationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(state["news_analyst_report"], prompt)
         self.assertEqual(
             {path.parent.name for path in (result.run_root / "sessions").glob("*/*")},
-            set(AGENT_SPECS),
+            a1_agents,
         )
         self.assertTrue(all(run_id == result.run_id for _, run_id in calls))
         self.assertEqual(len(clients), 6)
