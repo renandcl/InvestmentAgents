@@ -240,9 +240,10 @@ class ContractCases(unittest.TestCase):
             ("| **Recommendation** | **Hold** |", "HOLD"),
             ("Decision criteria: BUY / HOLD / SELL", None),
             ("Recommendation: Buy, Sell, or Hold", None),
-            ("Recommendation: BUY\nFinal proposal: HOLD, or SELL (on a break)", "HOLD"),
+            ("Recommendation: BUY\nFinal risk-adjusted proposal: Hold", "HOLD"),
             ("Recommendation: BUY\nFinal decision: HOLD, or SELL", None),
-            ("Recommendation: HOLD\nIn the final week, BUY or SELL", "HOLD"),
+            ("Recommendation: BUY\nDecision: HOLD, or SELL on a break", None),
+            ("Decision: HOLD\nBefore the final review, his action: BUY", None),
         ):
             with self.subTest(text):
                 self.assertEqual(read_label(text), expected)
