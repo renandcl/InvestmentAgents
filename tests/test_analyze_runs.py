@@ -20,6 +20,25 @@ class AnalyzeRunsTests(unittest.TestCase):
             (f"{analysis}\n**Action:**\n- SELL half the position", "SELL"),
             (f"{analysis}\nFinal decision: HOLD\nBUY adds risk.", "HOLD"),
             (f"{analysis}\n### Final decision\nThe HOLD case is weak.", "UNPARSED"),
+            (
+                f"{analysis}\n### Price action\n**SELL** pressure eased."
+                "\n### Final decision: **BUY**",
+                "BUY",
+            ),
+            (
+                f"{analysis}\n### Price action\n**SELL** pressure eased."
+                "\n### Final decision\n**BUY**",
+                "BUY",
+            ),
+            (
+                f"{analysis}\n### Earnings Results\nBUY ratings increased."
+                "\n### Final Execution Decision\n**HOLD**",
+                "HOLD",
+            ),
+            (
+                f"Consensus: SELL\n{analysis}\n### Final Execution Decision\n**HOLD**",
+                "HOLD",
+            ),
         ):
             with self.subTest(expected=expected):
                 self.assertEqual(decision(report), expected)
@@ -66,6 +85,28 @@ class AnalyzeRunsTests(unittest.TestCase):
         self.assertIsNotNone(result["pooled"]["harness_long_short"]["sharpe"])
         flat = result["per_ticker"]["harness_long_short"]["MSFT"]
         self.assertIsNone(flat["sharpe"])
+
+    def test_flat_and_one_week_batches_are_scored(self):
+        for label, dates in (("HOLD", DATES), ("BUY", DATES[:1])):
+            with self.subTest(label=label), TemporaryDirectory() as temporary:
+                runs = [
+                    {"ticker": "AAPL", "date": date, "decision": label, "trader": None}
+                    for date in dates
+                ]
+                scoring = [
+                    {
+                        "ticker": "AAPL",
+                        "date": date,
+                        "execution_close": 100.0,
+                        "exit_close": close,
+                    }
+                    for date, close in zip(dates, CLOSES)
+                ]
+                path = Path(temporary) / "scoring.json"
+                path.write_text(json.dumps(scoring), encoding="utf-8")
+                result = performance(runs, path, bps=10.0)
+                self.assertEqual(result["hit_rate"], None if label == "HOLD" else 1.0)
+                self.assertIsNone(result["pooled"]["harness_long_short"]["sharpe"])
 
 
 if __name__ == "__main__":

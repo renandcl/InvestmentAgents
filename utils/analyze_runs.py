@@ -26,6 +26,11 @@ LABEL = re.compile(r"\b(BUY|SELL|HOLD|REJECT(?:ED)?|NO[- ]GO)\b")
 LABEL_LINE = re.compile(rf"\W*{LABEL.pattern}")
 ENUM = re.compile(r"BUY\s*/\s*SELL\s*/\s*HOLD(\s*/\s*REJECT(ED)?)?", re.I)
 HEADING = re.compile(r"(?i)decision|action|recommendation|verdict|result")
+# A line that is only a decision heading; "Price action" and "Earnings results" are not.
+DECISION_HEADING = re.compile(
+    r"(?i)[\W\d]*(?:(?:final|overall|trading|trade|execution|investment|transaction)\s+)*"
+    r"(?:decision|action|recommendation|verdict)\W*"
+)
 REFUSAL = re.compile(r"(?i)i[’']?m sorry|i can[’']?t|sorry")
 POSITION = {"BUY": 1, "SELL": -1}
 SPAN_SQL = """select trace_id, span_id, parent_span_id, name, status,
@@ -42,10 +47,11 @@ def decision(text: str) -> str:
         return "REFUSAL"
     body = ENUM.sub(" ", text)
     lines = [line.replace("*", "") for line in body.splitlines() if line.strip()]
-    for line, below in zip(lines, [*lines[1:], ""]):
-        if HEADING.search(line) and (
-            m := LABEL.search(line) or LABEL_LINE.match(below)
-        ):
+    for line in lines:
+        if HEADING.search(line) and (m := LABEL.search(line)):
+            return _norm(m.group(1))
+    for line, below in zip(lines, lines[1:]):
+        if DECISION_HEADING.fullmatch(line) and (m := LABEL_LINE.match(below)):
             return _norm(m.group(1))
     m = LABEL.search(body[:600])
     return _norm(m.group(1)) if m else "UNPARSED"
@@ -151,7 +157,7 @@ def summary(values: list[float]) -> dict[str, float]:
     return {"n": len(values), "mean": mean, "t": mean / (sd / math.sqrt(len(values)))}
 
 
-def ratio(value: float, by: float, scale: float = 1.0) -> float | None:
+def ratio(value: float, by: float | None, scale: float = 1.0) -> float | None:
     return value / by * scale if by else None
 
 
@@ -185,14 +191,15 @@ def indicators(weekly: list[float], turnover: list[float]) -> dict[str, float | 
         equity *= 1 + r
         peak = max(peak, equity)
         drawdown = min(drawdown, equity / peak - 1)
-    n, mean, sd = len(weekly), st.mean(weekly), st.stdev(weekly)
+    n, mean = len(weekly), st.mean(weekly)
+    sd = st.stdev(weekly) if n > 1 else None
     downside = math.sqrt(sum(min(0, r) ** 2 for r in weekly) / n)
     annual = equity ** (52 / n) - 1
     gains, losses = sum(r for r in weekly if r > 0), -sum(r for r in weekly if r < 0)
     return {
         "cumulative": equity - 1,
         "annual": annual,
-        "volatility": sd * math.sqrt(52),
+        "volatility": sd * math.sqrt(52) if sd is not None else None,
         "sharpe": ratio(mean, sd, math.sqrt(52)),
         "sortino": ratio(mean, downside, math.sqrt(52)),
         "max_drawdown": drawdown,
@@ -243,10 +250,10 @@ def performance(ok: list[dict[str, Any]], scoring: Path, bps: float) -> dict[str
     }
     result: dict[str, Any] = {
         "by_decision": {d: summary(v) for d, v in returns.items() if len(v) > 1},
-        "hit_rate": sum(
-            (r["return"] > 0) == (r["decision"] == "BUY") for r in directional
-        )
-        / len(directional),
+        "hit_rate": ratio(
+            sum((r["return"] > 0) == (r["decision"] == "BUY") for r in directional),
+            len(directional),
+        ),
         "up_week_base_rate": sum(r["return"] > 0 for r in rows) / len(rows),
         "permutation_p": beats / 5000,
         "pooled": {},

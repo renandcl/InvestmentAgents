@@ -19,7 +19,13 @@ from agents.hooks.reflection import (
     render_reflection,
 )
 from agents.hooks.specs import AGENT_SPECS, SITUATION
-from runtime.core.context import MemoryMode, MemoryStyle, contained, validate_run_id
+from runtime.core.context import (
+    Configuration,
+    MemoryMode,
+    MemoryStyle,
+    contained,
+    validate_run_id,
+)
 from runtime.providers.dataset import load_manifest
 from runtime.providers.outcomes import load_outcome
 
@@ -89,6 +95,8 @@ def source_state(runtime: RunRuntime, date: str) -> dict[str, str] | None:
                 row[2] != "SUCCEEDED"
                 or config.get("memory_mode") != MemoryMode.PERSISTENT
                 or config.get("memory_style") != MemoryStyle.REFLECT
+                or config.get("configuration", Configuration.A1.value)
+                != runtime.config.configuration.value
                 or config.get("dataset_hash") != runtime.dataset.dataset_hash
                 or identity["ticker"] != context.ticker
                 or identity["current_date"] != date
