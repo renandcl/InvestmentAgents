@@ -56,16 +56,18 @@ dimension gets the same three-way verdict on its own row.
   early. The finishing order is that of the reports on record, the last of each stage.
 - DC-005: A decision line is one `utils.analyze_runs` reads: a decision word and a
   label, or a heading with the label below. When any of them says "final", only those
-  count. Menus such as `BUY/SELL/HOLD` and `GO/NO-GO` are not labels. A label right
+  count. Menus such as `BUY/SELL/HOLD`, "Buy, Sell, or Hold" and `GO/NO-GO` are not labels. A label right
   after its decision word is read in any case, because the risk manager's prompt asks
   for "Buy, Sell, or Hold". Without a decision line, the first 600 characters count.
 - DC-006: The trader's label is the one after its last `FINAL TRANSACTION PROPOSAL`,
-  the line its prompt requires, else the label read as in DC-005.
+  the line its prompt requires; when that line gives no valid label, none is read.
+  Without such a line it is read as in DC-005.
 - DC-007: The final label stays the one `utils.analyze_runs` gives. When DC-005 does not
   read that same single label, R6 is undetermined until a person reads the text.
 - DC-008: `--readings` takes those labels as
   `{run_id: {"final" | "trader" | "risk_manager": {"label", "quote"}}}`, with label
-  `NONE` when the text has none. A quote that is not in the report is refused.
+  `NONE` when the text has none. A reading is refused when its quote is not in the
+  report or when the report already gives a label or is a refusal.
 
 ## Acceptance
 

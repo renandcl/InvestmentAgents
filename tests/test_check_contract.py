@@ -73,6 +73,7 @@ class ContractCases(unittest.TestCase):
         sessions=None,
         config=None,
         readings=None,
+        identity=None,
         public_at=CUTOFF,
         drop_event=None,
         database=True,
@@ -89,6 +90,9 @@ class ContractCases(unittest.TestCase):
             if risk:
                 texts["risk_manager"] = risk
             self.write(run, texts, {"dataset_hash": digest} | (config or {}))
+            if identity is not None:
+                with closing(sqlite3.connect(run / "run.sqlite3")) as db, db:
+                    db.execute("UPDATE run SET identity=?", (json.dumps(identity),))
             if drop_event:
                 with closing(sqlite3.connect(run / "run.sqlite3")) as db, db:
                     db.execute("DELETE FROM events WHERE sequence=?", (drop_event,))
@@ -211,14 +215,19 @@ class ContractCases(unittest.TestCase):
                 requested = "R4: risk_manager requested" in verdict.notes
                 self.assertEqual(requested, case == "T10")
 
-    def test_a_missing_database_is_undetermined(self):
-        verdict = self.check(database=False)
-        self.assertEqual((verdict.of(), verdict.rules["R1"]), (UNKNOWN, UNKNOWN))
+    def test_a_missing_or_unidentified_database_is_undetermined(self):
+        for options in ({"database": False}, {"identity": {}}):
+            with self.subTest(options):
+                verdict = self.check(**options)
+                self.assertEqual(verdict.of(), UNKNOWN)
+                self.assertEqual(verdict.rules["R1"], UNKNOWN)
 
     def test_a_person_can_supply_an_unread_label(self):
         text = "Scale in over two weeks."
         reading = {"trader": {"label": "BUY", "quote": "Scale in"}}
         self.assertEqual(self.check(text, readings=reading).of(), PASS)
+        with self.assertRaises(ValueError):
+            self.check("Scale in. Decision: SELL", readings=reading)
         reading["trader"]["quote"] = "not there"
         with self.assertRaises(ValueError):
             self.check(text, readings=reading)
@@ -230,11 +239,14 @@ class ContractCases(unittest.TestCase):
             ("Final GO/NO-GO decision: **BUY**", "BUY"),
             ("| **Recommendation** | **Hold** |", "HOLD"),
             ("Decision criteria: BUY / HOLD / SELL", None),
+            ("Recommendation: Buy, Sell, or Hold", None),
+            ("Recommendation: HOLD, SELL on a break", "HOLD"),
         ):
             with self.subTest(text):
                 self.assertEqual(read_label(text), expected)
         proposal = "Action: SELL half\nFINAL TRANSACTION PROPOSAL: **HOLD**"
         self.assertEqual(read_trader(proposal), "HOLD")
+        self.assertIsNone(read_trader(f"{proposal}\nFINAL TRANSACTION PROPOSAL: none"))
 
 
 if __name__ == "__main__":

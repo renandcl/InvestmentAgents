@@ -49,12 +49,13 @@ DEBATES = ("research_manager", "risk_manager")
 ACTIONS = ("BUY", "SELL", "HOLD")
 
 WORD = r"(?:BUY|SELL|HOLD|REJECT(?:ED)?|NO[- ]GO|GO)"
-OPTIONS = re.compile(rf"(?i)\b{WORD}\b(?:[^\w\n]*/[^\w\n]*\b{WORD}\b)+")
+JOIN = r"(?:[^\w\n]*[/,][^\w\n]*(?:or\b[^\w\n]*)?|[^\w\n]+or\b[^\w\n]*)"
+OPTIONS = re.compile(rf"(?i)\b{WORD}\b(?:{JOIN}\b{WORD}\b)+")
 STATED = re.compile(
     r"(?i)(?:decision|action|recommendation|verdict|proposal)\W{0,10}"
     r"\b(BUY|SELL|HOLD|REJECT(?:ED)?|NO[- ]GO)\b"
 )
-PROPOSAL = re.compile(r"(?i)final transaction proposal\W{0,10}\b(BUY|SELL|HOLD)\b")
+PROPOSAL = re.compile(r"(?i)final transaction proposal(?:\W{0,10}\b(BUY|SELL|HOLD)\b)?")
 BELOW = re.compile(r"(?i)\W*\b(BUY|SELL|HOLD|REJECT(?:ED)?|NO[- ]GO)\b")
 FINAL = re.compile(r"(?i)\bfinal\b")
 
@@ -129,6 +130,8 @@ def _drop_options(match: re.Match[str]) -> str:
     """Remove a menu such as BUY/SELL/HOLD or GO/NO-GO, which decides nothing."""
     words = {_norm(w) for w in re.findall(rf"(?i)\b{WORD}\b", match[0])}
     menu = words == {"GO", "REJECTED"} or len(words - {"GO"}) > 1
+    if not re.search(r"(?i)/|\bor\b", match[0]):
+        menu = len(words) > 2  # "HOLD, SELL on a break" states HOLD
     return " " if menu else match[0]
 
 
@@ -381,9 +384,12 @@ def check_decision(
     verdict.trader = read_trader(texts["trader"])
     verdict.risk_manager = read_label(texts["risk_manager"])
     for name, reading in readings.items():
-        if reading["quote"] not in texts[name]:
-            raise ValueError(f"{verdict.run_id}: the {name} quote is not in its report")
-        setattr(verdict, name, reading["label"])
+        resolved = getattr(verdict, name) or decision(texts[name]) == "REFUSAL"
+        quote, label = reading["quote"], reading["label"]
+        allowed = (*ACTIONS, "NONE", *(["REJECTED"] if name == "final" else []))
+        if resolved or not quote or quote not in texts[name] or label not in allowed:
+            raise ValueError(f"{verdict.run_id}: invalid {name} reading")
+        setattr(verdict, name, label)
 
     refused = verdict.label == "REFUSAL"
     if refused or verdict.final == "NONE":
@@ -423,9 +429,9 @@ def load_runs(folder: Path) -> dict[str, Record]:
     for database in folder.glob("*/run.sqlite3"):
         try:
             record = load_record(database.parent)
-        except (sqlite3.Error, IndexError):
+            date = record.run["identity"]["current_date"]
+        except (sqlite3.Error, LookupError, ValueError):
             continue
-        date = record.run["identity"]["current_date"]
         best = runs.setdefault(date, record)
         if best is not record and _rank(best) < _rank(record):
             runs[date] = record
