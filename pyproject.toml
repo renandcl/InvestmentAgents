@@ -7,7 +7,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.13"
 dependencies = [
-    "strands-agents[ollama,openai,otel]>=1.57.2",
+    "strands-agents[ollama,openai,otel]>=1.71.0",
     "mem0ai>=2.2.1",
     "chromadb>=1.5.9",
     "pandas>=3.0.6",

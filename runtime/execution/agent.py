@@ -138,8 +138,9 @@ class ProviderRetryStrategy(ModelRetryStrategy):
         ):
             await super()._handle_after_model_call(event)
             return
-        await asyncio.sleep(self._calculate_delay(self._current_attempt))
+        await asyncio.sleep(self._initial_delay * 2**self._backoff_attempt)
         self._current_attempt += 1
+        self._backoff_attempt += 1
         event.retry = True
 
 
