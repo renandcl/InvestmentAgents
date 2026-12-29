@@ -20,6 +20,18 @@ if TYPE_CHECKING:
 PROMPT = (Path(__file__).parent / "decision_prompt.txt").read_text(encoding="utf-8")
 
 
+def most_probable(probabilities: Probabilities, provider: str) -> Decision:
+    shares = probabilities.model_dump()
+    confidence = max(shares.values())
+    top = [action for action, share in shares.items() if share == confidence]
+    return Decision(
+        action=top[0] if len(top) == 1 else Action.HOLD,
+        probabilities=probabilities,
+        confidence=confidence,
+        provider=provider,
+    )
+
+
 async def decide(
     runtime: RunRuntime, evidence: Evidence, risk: RiskMetrics
 ) -> Decision | None:
@@ -32,12 +44,7 @@ async def decide(
     )
     if probabilities is None:
         return None
-    shares = probabilities.model_dump()
-    confidence = max(shares.values())
-    top = [action for action, share in shares.items() if share == confidence]
-    return Decision(
-        action=top[0] if len(top) == 1 else Action.HOLD,
-        probabilities=probabilities,
-        confidence=confidence,
-        provider=f"llm:{runtime.config.model_for('INVESTMENT_MANAGER').model_id}",
+    return most_probable(
+        probabilities,
+        f"llm:{runtime.config.model_for('INVESTMENT_MANAGER').model_id}",
     )
