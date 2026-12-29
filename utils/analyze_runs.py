@@ -111,11 +111,14 @@ def attach_usage(runs: list[dict[str, Any]], mlflow_db: Path) -> None:
         run["usage"], run["agent_tokens"] = dict(usage), dict(agents)
         if run["finished"]:
             run["minutes"] = (_ms(run["finished"]) - _ms(run["started"])) / 60000
-    if untracked := [r
+    # A3 calls no model, so its missing events are not missing traces.
+    if untracked := [
+        r
         for r in runs
         if r["status"] == "SUCCEEDED"
+        and r["configuration"] != Configuration.A3
         and not r["calls"]
-        and r["configuration"] != Configuration.A3  # It calls no model.]:
+    ]:
         attach_traces(untracked, mlflow_db)
 
 
