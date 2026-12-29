@@ -3,16 +3,13 @@
 import json
 import unittest
 from datetime import date, timedelta
-from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from isolation_helpers import study_options, write_dataset
 from test_decision import SIGNAL, SOURCES
-from test_extraction import ReplyModel
-from test_run_store import publish
+from test_extraction import ANALYSTS, ReplyModel, fake_analysts
 
 from agents.structured_harness.harness import StructuredHarness
 from runtime.core.context import RunConfig
@@ -21,12 +18,6 @@ from runtime.decision.contracts import PolicyLimits
 from runtime.execution.lifecycle import create_run
 
 LIMITS = PolicyLimits(max_volatility=0.5, max_misses=2)
-ANALYSTS = (
-    "fundamentals_analyst",
-    "market_analyst",
-    "news_analyst",
-    "social_media_analyst",
-)
 PRICES = [
     {
         "id": (date(2025, 5, 1) + timedelta(days=day)).isoformat(),
@@ -36,15 +27,6 @@ PRICES = [
     }
     for day in range(61)
 ]
-
-
-class Analyst:
-    def __init__(self, agent_id, *, runtime):
-        self.agent_id, self.runtime = agent_id, runtime
-
-    async def invoke_async(self, message):
-        publish(self.runtime.store, self.agent_id, f"{self.agent_id} text")
-        return SimpleNamespace(stop_reason="end_turn")
 
 
 class StructuredHarnessTests(unittest.IsolatedAsyncioTestCase):
@@ -83,11 +65,12 @@ class StructuredHarnessTests(unittest.IsolatedAsyncioTestCase):
             dataset_hash=digest,
         )
         model = ReplyModel(
-            dict.fromkeys(SOURCES, SIGNAL), {"BUY": 0.7, "HOLD": 0.2, "SELL": 0.1}
+            ANALYSTS,
+            dict.fromkeys(SOURCES, SIGNAL),
+            {"BUY": 0.7, "HOLD": 0.2, "SELL": 0.1},
         )
-        analysts = [partial(Analyst, agent_id) for agent_id in ANALYSTS]
         with (
-            patch("agents.structured_harness.harness.ANALYSTS", analysts),
+            patch("agents.structured_harness.harness.analyst_tools", fake_analysts),
             patch(
                 "runtime.decision.structured.OpenAIModel", return_value=model
             ) as client,
