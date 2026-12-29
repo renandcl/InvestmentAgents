@@ -145,6 +145,22 @@ No decision model is trained: `A3` asks a ready-made one through Strands decisio
   or under `REFLECT` one graded lesson. An `A1` run never reflects as `single_agent`.
   Runs and output roots recorded before `configuration` existed are `A1`.
 
+### Calibration (A2 and A3)
+
+- DL-018: The 38 study weeks are split in order and never shuffled: development is weeks
+  1 to 5, validation weeks 6 to 19, test weeks 20 to 38. Calibration quality and every
+  A2 to A3 comparison are reported on the test weeks.
+- DL-019: Each provider gets its own temperature-scaling map: one number, fitted on the
+  validation weeks by minimum negative log-likelihood against the DL-006 excess-return
+  labels. It never changes which action is most probable.
+- DL-020: tau_low is chosen per provider on the validation weeks: of the values 0 to 0.95
+  in steps of 0.05, the one with the highest accuracy on accepted decisions among those
+  that accept at least half of the authorized ones; a tie takes the lowest. Map and
+  tau_low are frozen before the test weeks are scored. The analysis applies both to saved
+  probabilities, so no run is repeated.
+- DL-021: The test weeks report the Brier score, negative log-likelihood, expected
+  calibration error and coverage, before and after calibration.
+
 ## Acceptance
 
 - A1: `A1` runs behave as before; existing tests pass.
@@ -169,6 +185,8 @@ No decision model is trained: `A3` asks a ready-made one through Strands decisio
   analysts' tools and commits both report keys. An `A0` `REFLECT` chain reflects once,
   as `single_agent`. `A0` is refused on an `A1` root, and a root claimed before
   `configuration` or `temperature` existed takes no new run.
+- A14: On a fixture, changing a test week's return changes neither the fitted map nor
+  tau_low.
 
 ## Tradeoffs and risks
 
