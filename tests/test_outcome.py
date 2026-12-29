@@ -27,6 +27,7 @@ class OutcomeTests(unittest.IsolatedAsyncioTestCase):
             ("**Recommendation:** **Hold** the position.", ("HOLD", "heading")),
             ("Decision: Buy, Sell, or Hold.", ("FAILURE", "unparsed")),
             ("Decision: Buy, sell, or hold.", ("FAILURE", "unparsed")),
+            ("Decision: Buy or hold until earnings.", ("FAILURE", "unparsed")),
             ("Decision: Hold, sell only if it falls.", ("HOLD", "heading")),
             ("Recommendation: Hold\nFinal decision: Sell", ("FAILURE", "unparsed")),
             ("The research recommendation (Buy AMZN)", ("FAILURE", "unparsed")),
