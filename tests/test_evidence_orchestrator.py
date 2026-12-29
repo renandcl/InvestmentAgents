@@ -39,7 +39,7 @@ def fake_analysts(orchestrator):
 
 
 class ReplyModel(WorkflowModel):
-    """Takes each reply in turn: ANALYSTS calls the analysts, else the typed tool."""
+    """Takes each reply in turn: text, ANALYSTS calls the analysts, else the typed tool."""
 
     def __init__(self, *replies):
         super().__init__("structured")
@@ -48,6 +48,12 @@ class ReplyModel(WorkflowModel):
     async def stream(self, messages, tool_specs=None, system_prompt=None, **kwargs):
         self.prompts.append(json.dumps(messages))
         reply = next(self.replies)
+        if isinstance(reply, str):
+            yield {"messageStart": {"role": "assistant"}}
+            yield {"contentBlockDelta": {"delta": {"text": reply}}}
+            yield {"contentBlockStop": {}}
+            yield {"messageStop": {"stopReason": "end_turn"}}
+            return
         (typed,) = {spec["name"] for spec in tool_specs} - set(ANALYSTS)
         calls = (
             [(agent_id, {"message": "report"}) for agent_id in ANALYSTS]
@@ -88,6 +94,12 @@ class EvidenceOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("social_media_analyst text", reported)
         self.assertIn("Validation failed", refused)
         self.assertEqual(repeated.count("All reports are saved"), len(ANALYSTS))
+
+    async def test_evidence_written_as_text_without_the_reports_fails(self):
+        with self.assertRaisesRegex(ContractError, "no valid evidence"):
+            await self.gather(
+                "Done.", json.dumps(dict.fromkeys(SOURCES, SIGNAL), default=str)
+            )
 
     async def test_an_orchestrator_that_never_gives_valid_evidence_fails(self):
         with self.assertRaises(ContractError):

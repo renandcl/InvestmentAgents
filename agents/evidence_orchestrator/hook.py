@@ -27,9 +27,12 @@ class SharedDocument(AgentLifecycleHooks):
         super().register_hooks(registry)
         registry.add_callback(BeforeToolCallEvent, self._check_order)
 
-    def _check_order(self, event: BeforeToolCallEvent) -> None:
+    def missing_reports(self) -> list[str]:
         state = self.store.read_snapshot().values
-        missing = [field.name for field in ANALYST_REPORTS if not state.get(field.name)]
+        return [field.name for field in ANALYST_REPORTS if not state.get(field.name)]
+
+    def _check_order(self, event: BeforeToolCallEvent) -> None:
+        missing = self.missing_reports()
         if event.tool_use["name"] != Evidence.__name__:
             if not missing:
                 event.cancel_tool = "All reports are saved. Return the evidence."
