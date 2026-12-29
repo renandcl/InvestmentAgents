@@ -9,6 +9,7 @@ from strands.agent import AgentResult
 from strands.telemetry.metrics import EventLoopMetrics
 
 from agents.evidence_orchestrator.agent import EvidenceOrchestrator
+from runtime.core.telemetry import step
 from runtime.decision.policy import PolicyEngine
 from runtime.decision.provider import decide
 from runtime.decision.risk import risk_metrics
@@ -26,14 +27,17 @@ def commit_decision(
     risk: RiskMetrics,
     decision: Decision | None,
 ) -> AgentResult:
-    outcome = PolicyEngine(runtime.config.policy_limits).evaluate(decision, risk)
+    limits = runtime.config.policy_limits
+    results = {
+        "risk": risk.model_dump(),
+        "decision": decision and decision.model_dump(),
+    }
+    inputs = results | {"limits": limits.model_dump()}
+    with step(runtime.context.run_id, "policy", inputs) as outputs:
+        outcome = PolicyEngine(limits).evaluate(decision, risk)
+        outputs |= asdict(outcome)
     runtime.store.commit_results(
-        {
-            "evidence": evidence.model_dump(),
-            "risk": risk.model_dump(),
-            "decision": decision and decision.model_dump(),
-            "outcome": asdict(outcome),
-        }
+        results | {"evidence": evidence.model_dump(), "outcome": asdict(outcome)}
     )
     text = {"role": "assistant", "content": [{"text": outcome.label}]}
     return AgentResult("end_turn", text, EventLoopMetrics(), {})
