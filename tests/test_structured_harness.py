@@ -90,6 +90,8 @@ class StructuredHarnessTests(unittest.IsolatedAsyncioTestCase):
                 StructuredHarness, "go", "social_analyst_report"
             )
         values = json.loads(result.state_path.read_text(encoding="utf-8"))
+        report = result.report_path.read_text(encoding="utf-8")
+        self.assertIn(f"## Policy Outcome\n\n{values['outcome']}", report)
         state = {
             key: json.loads(values[key])
             for key in ("evidence", "risk", "decision", "outcome")
