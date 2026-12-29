@@ -50,7 +50,9 @@ tags, and the statistics of the analysis.
   attempts are exhausted has no run outcome and is counted as `FAILURE`.
 - DL-004: `A1` and `A1S` take the outcome from one classifier of the final report,
   shared with spec 010 reflection: a refusal or a report with no single label is
-  `FAILURE`, `REJECTED` or `NO-GO` is `REJECTED`. It never returns `ABSTAIN`.
+  `FAILURE`, `REJECTED` or `NO-GO` is `REJECTED`. It never returns `ABSTAIN`. It reads
+  the label under a decision heading, else the only label in the opening. `A0` uses the
+  same classifier, and `analyze_runs` reads its labels from it.
 - DL-005: With memory `OFF`, a chain records the failed date and continues with the
   next date. With `PERSISTENT` memory it still stops, because later seeds depend on it.
 - DL-006: Two label functions coexist under distinct names: the spec 010 reflection
