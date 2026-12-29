@@ -13,12 +13,8 @@ from typing import TYPE_CHECKING
 from openai import AsyncOpenAI
 
 from agents.hooks.contracts import ContractError
-from agents.hooks.reflection import (
-    is_right,
-    lesson,
-    parse_decision,
-    render_reflection,
-)
+from agents.hooks.outcome import OutcomeLabel, classify_report
+from agents.hooks.reflection import is_right, lesson, render_reflection
 from agents.hooks.specs import AGENT_SPECS, SITUATION
 from runtime.core.context import (
     Configuration,
@@ -141,10 +137,10 @@ async def reflect(runtime: RunRuntime) -> None:
         return
     date = source_date(runtime)
     state = source_state(runtime, date) if date else None
-    decision = (
-        parse_decision(state.get("investment_manager_report") or "") if state else None
-    )
-    if decision is None:
+    if state is None:
+        return
+    decision = classify_report(state["investment_manager_report"]).label
+    if decision == OutcomeLabel.FAILURE:
         return
     ticker = runtime.context.ticker
     outcome = load_outcome(
