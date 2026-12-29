@@ -19,7 +19,7 @@ from utils.analyze_runs import ROOT, load_runs
 
 VALIDATION = slice(5, 19)
 TEST = slice(19, 38)
-TEMPERATURES = [i / 100 for i in range(5, 1001)]
+TEMPERATURES = [10 ** (i / 200) for i in range(-200, 601)]  # 0.1 to 1000
 TAUS = [i / 20 for i in range(20)]
 BINS = 10
 
@@ -73,7 +73,9 @@ def confidence(case: Case, temperature: float) -> float:
     return max(scaled(case["shares"], temperature).values())
 
 
-def quality(cases: list[Case], temperature: float, tau: float) -> dict[str, float]:
+def quality(
+    cases: list[Case], temperature: float, tau: float
+) -> dict[str, float | None]:
     bins = defaultdict(list)
     for c in cases:
         top = confidence(c, temperature)
@@ -90,13 +92,14 @@ def quality(cases: list[Case], temperature: float, tau: float) -> dict[str, floa
         "log_loss": log_loss(cases, temperature),
         "ece": sum(abs(sum(gaps)) for gaps in bins.values()) / len(cases),
         "coverage": len(kept) / len(cases),
-        "accuracy": st.mean(c["action"] == c["label"] for c in kept),
+        "accuracy": st.mean(c["action"] == c["label"] for c in kept) if kept else None,
     }
 
 
 def calibrate(
     runs: list[dict[str, Any]], labels: dict[tuple[str, str], str]
 ) -> dict[str, Any]:
+    [provider] = {r["typed"]["provider"] for r in runs if r["typed"]}
     dates = sorted({r["date"] for r in runs})
     weeks = defaultdict(list)
     for r in runs:
@@ -113,6 +116,7 @@ def calibrate(
     test = [c for date in dates[TEST] for c in weeks[date]]
     temperature, tau = fit(validation)
     return {
+        "provider": provider,
         "temperature": temperature,
         "tau_low": tau,
         "cases": {"validation": len(validation), "test": len(test)},

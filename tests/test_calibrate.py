@@ -19,7 +19,11 @@ class CalibrateTests(unittest.TestCase):
                         "date": day,
                         "status": "SUCCEEDED",
                         "decision": "BUY",
-                        "typed": {"probabilities": shares, "action": "BUY"},
+                        "typed": {
+                            "probabilities": shares,
+                            "action": "BUY",
+                            "provider": "jev",
+                        },
                     }
                 )
             labels["AAPL", day] = "BUY" if i % 3 else "SELL"
