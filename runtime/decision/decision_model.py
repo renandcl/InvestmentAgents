@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from runtime.core.telemetry import step
 from runtime.decision.contracts import Action, Probabilities
 from runtime.decision.provider import PROMPT, most_probable
 
@@ -23,17 +24,17 @@ async def ask(
     runtime: RunRuntime, model: DecisionModel, evidence: Evidence, risk: RiskMetrics
 ) -> Decision:
     state = {"signals": evidence.model_dump(), "risk": risk.model_dump()}
-    result = await model.ask(
-        json.dumps(state),
-        {
-            "action": {
-                "question": QUESTION,
-                "choices": [action.value for action in Action],
-                "uncertainty": False,
-            }
-        },
-    )
-    metadata = result.metadata
+    questions = {
+        "action": {
+            "question": QUESTION,
+            "choices": [action.value for action in Action],
+            "uncertainty": False,
+        }
+    }
+    with step("decision_model", {"state": state, "questions": questions}) as outputs:
+        result = await model.ask(json.dumps(state), questions)
+        metadata = result.metadata
+        outputs |= {"model": metadata.model_id} | metadata.probabilities["action"]
     usage = result.usage or {}
     runtime.store.record_usage(
         agent_id="decision_provider",
