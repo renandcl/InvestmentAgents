@@ -82,6 +82,7 @@ class Configuration(StrEnum):
     A0 = "A0"
     A1 = "A1"
     A2 = "A2"
+    A3 = "A3"
 
 
 def utc_now() -> str:
@@ -173,6 +174,8 @@ class RunConfigOptions(TypedDict, total=False):
     seed: int
     temperature: float
     policy_limits: PolicyLimits | None
+    source_root: Path | None
+    decision_model: str | None
 
 
 def resolve_models(
@@ -212,6 +215,8 @@ class RunConfig:
     seed: int = 0
     temperature: float = 0.0
     policy_limits: PolicyLimits | None = None
+    source_root: Path | None = None
+    decision_model: str | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -241,8 +246,12 @@ class RunConfig:
             ) from None
         if style == MemoryStyle.REFLECT and mode != MemoryMode.PERSISTENT:
             raise InvalidRunConfig("Reflection memory requires PERSISTENT memory")
-        if (configuration == Configuration.A2) != (self.policy_limits is not None):
-            raise InvalidRunConfig("A2, and only A2, requires policy limits")
+        typed = configuration in (Configuration.A2, Configuration.A3)
+        if typed != (self.policy_limits is not None):
+            raise InvalidRunConfig("Only A2 and A3 take policy limits")
+        replay = (self.source_root is not None, self.decision_model is not None)
+        if replay != (configuration == Configuration.A3,) * 2:
+            raise InvalidRunConfig("Only A3 takes a source root and a decision model")
         try:
             root = Path(self.output_root).expanduser().absolute()
         except (TypeError, ValueError):
