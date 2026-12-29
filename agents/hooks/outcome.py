@@ -19,7 +19,7 @@ TITLE_CASE = r"(?-i:(Buy|Sell|Hold|Reject(?:ed)?|No[- ]Go)\b)"
 # Not a menu such as "Decision: Buy, Sell, or Hold".
 TITLE_CASE_DECISION = re.compile(
     rf"{DECISION_HEADING.pattern}(?<=:)\s*{TITLE_CASE}"
-    rf"(?!\s*(?:[,/|]\s*(?:or\s+)?|or\s+){TITLE_CASE})"
+    rf"(?!\s*(?:[,/|]\s*(?:or\s+)?|or\s+)(?i:{LABEL.pattern}))"
 )
 REFUSAL = re.compile(r"(?i)i[’']?m sorry|i can[’']?t|sorry")
 OPENING_CHARACTERS = 600
