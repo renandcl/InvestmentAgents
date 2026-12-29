@@ -21,6 +21,7 @@ study:
 | `A1S` | A1^S | A1's agents in a fixed Python order | Free text |
 | `A2` | A2 | An orchestrator agent calls four analysts; then decision, policy | Schema-constrained LLM |
 | `A3` | A3 | A2's committed evidence, replayed | Decision model |
+| `A3T` | Not in the thesis yet | A2's committed evidence, replayed | LLM agent that may call the decision model |
 
 `A1S` is the fixed-order base that the revising configurations start from. Out of
 scope: the revision process itself, escalation to a debate or a person, failure-mode
@@ -134,6 +135,21 @@ No decision model is trained: `A3` asks a ready-made one through Strands decisio
   `TYPESAFE_API_KEY`. Strands Decider was tried and rejected: it took over 30 seconds
   per answer on the study's computer.
 
+### Decision model as an agent's tool (A3T)
+
+Exploratory, after `A3`. In `A3` code always asks the decision model; `A3T` measures what
+changes when an agent chooses whether to ask it.
+
+- DL-022: `A3T` replays `A2`'s evidence as `A3` does (DL-013), with the same policy and
+  limits. One agent on the investment manager group's model receives `A2`'s decision
+  prompt and one tool, which asks the decision model the DL-014 question and returns its
+  probabilities. The tool takes no argument, so the agent cannot change the question or
+  the state. The prompt says that the tool exists and that using it is optional. The
+  agent replies with `A2`'s three probabilities, in at most four model turns.
+- DL-023: The run commits the tool's answer, or that it was not asked. The analysis
+  reports how often the agent skips the tool, how often its action differs from the
+  tool's, and the cost, invalid replies and disagreement between seeds against `A3`.
+
 ### Single-agent control (A0)
 
 - DL-016: `A0` runs one agent, `single_agent`, on the investment manager group's
@@ -192,6 +208,8 @@ No decision model is trained: `A3` asks a ready-made one through Strands decisio
 - A14: On a fixture, changing a test week's return changes neither the fitted map nor
   tau_low.
 - A15: A drawdown above its limit is `REJECTED`.
+- A16: Two offline `A3T` replays, one whose agent asks the tool and one whose agent does
+  not, both commit an outcome and record which it was.
 
 ## Tradeoffs and risks
 
