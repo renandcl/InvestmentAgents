@@ -109,6 +109,9 @@ tags, and the statistics of the analysis.
   tau_low; otherwise the action. Until a calibration exists the map is the identity and
   tau_low is 0. The run commits `evidence`, `risk`, `decision` and `outcome`; its limits
   are in its configuration.
+  The analysis also reports `A2` and `A3` with tau_low at 0.50 on the top probability:
+  an authorized decision below it counts as `ABSTAIN`. The value was fixed on 2026-12-29,
+  before any `A2` or `A3` return was compared, and no run is repeated for it.
 
 ### Decision model (A3)
 
@@ -181,5 +184,6 @@ No decision model is trained: `A3` asks a ready-made one through Strands decisio
 - Calibration: the vendor measured it on general tasks, not on stock decisions. The
   study measures it on its own weeks.
 - Jev was released inside or after the study window. The state holds no ticker, date or
-  text, which limits what it can recall. Its weights are closed, so its results cannot be
+  report, which limits what it can recall, but its risk flags are free text and hint at
+  the company in about 42 of the 266 `A2` runs ("iPhoneDependence"). Its weights are closed, so its results cannot be
   reproduced if the vendor retires the version. Results are exploratory.
