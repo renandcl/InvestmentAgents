@@ -15,6 +15,7 @@ from agents.hooks.contracts import ContractError
 from agents.investment_manager.agent import InvestmentManager
 from agents.single_agent.agent import SingleAgent
 from agents.structured_harness.harness import StructuredHarness
+from agents.structured_harness.replay import ReplayHarness
 from runtime.core.context import (
     REPO_ROOT,
     SOURCE_POLICY,
@@ -42,6 +43,7 @@ ROOT_AGENTS: dict[Configuration, AgentFactory] = {
     Configuration.A0: SingleAgent,
     Configuration.A1: InvestmentManager,
     Configuration.A2: StructuredHarness,
+    Configuration.A3: ReplayHarness,
 }
 
 
@@ -56,7 +58,7 @@ async def run_analysis(
         "Execute the investment analyses.",
         (
             "evidence_orchestrator_report"
-            if configuration == Configuration.A2
+            if configuration in (Configuration.A2, Configuration.A3)
             else "investment_manager_report"
         ),
     )
@@ -90,6 +92,8 @@ def recorded_runs(folder: Path) -> list[dict[str, Any]]:
                     json.loads(config).get("seed"),
                     json.loads(config).get("temperature"),
                     json.loads(config).get("policy_limits"),
+                    json.loads(config).get("source_root"),
+                    json.loads(config).get("decision_model"),
                 ),
             }
         )
@@ -165,14 +169,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=[configuration.value for configuration in ROOT_AGENTS],
         default=Configuration.A1.value,
         help="A0 runs one agent with the analysts' tools; A1 the agent hierarchy;"
-        " A2 the analysts, then a typed decision and a policy.",
+        " A2 the analysts, then a typed decision and a policy; A3 a decision model"
+        " over an A2 batch's evidence.",
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--temperature", type=float, default=0.0)
     parser.add_argument(
-        "--max-volatility", type=float, help="A2 only: annualized, over 20 days."
+        "--max-volatility", type=float, help="A2 and A3: annualized, over 20 days."
     )
-    parser.add_argument("--max-misses", type=int, help="A2 only.")
+    parser.add_argument("--max-misses", type=int, help="A2 and A3.")
+    parser.add_argument(
+        "--source-root", type=Path, help="A3 only: the finished A2 output root."
+    )
+    parser.add_argument(
+        "--decision-model",
+        help="A3 only: a decision server's URL, or a Jev model ID such as jev-1.14.0.",
+    )
     parser.add_argument(
         "--ticker",
         action="append",
@@ -185,10 +197,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     ):
         parser.error("--memory-style REFLECT requires --memory-mode PERSISTENT")
     given = (args.max_volatility is not None, args.max_misses is not None)
-    if given != (args.configuration == Configuration.A2,) * 2:
-        parser.error("A2, and only A2, requires --max-volatility and --max-misses")
+    typed = args.configuration in (Configuration.A2, Configuration.A3)
+    if given != (typed,) * 2:
+        parser.error("Only A2 and A3 require --max-volatility and --max-misses")
+    replay = (args.source_root is not None, args.decision_model is not None)
+    if replay != (args.configuration == Configuration.A3,) * 2:
+        parser.error("Only A3 requires --source-root and --decision-model")
     limits = None
-    if args.configuration == Configuration.A2:
+    if typed:
         limits = PolicyLimits(
             max_volatility=args.max_volatility, max_misses=args.max_misses
         )
@@ -196,6 +212,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     configure_tracing()
     dataset_root = args.dataset_root.absolute()
     output_root = args.output_root.absolute()
+    source_root = args.source_root and args.source_root.absolute()
     try:
         directory = contained(dataset_root, identifier(args.dataset_id))
         manifest = load_manifest(directory, args.dataset_hash)
@@ -220,6 +237,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.seed,
         args.temperature,
         limits and limits.model_dump(),
+        source_root and str(source_root),
+        args.decision_model,
     )
     folders = (
         [output_root, *(p for p in output_root.iterdir() if p.is_dir())]
@@ -229,8 +248,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if any(run["dataset"] != dataset for f in folders for run in recorded_runs(f)):
         print(
             f"Output root {output_root} holds runs of another dataset, source policy,"
-            " memory mode, memory style, configuration, seed, temperature or"
-            " policy limits"
+            " memory mode, memory style, configuration, seed, temperature,"
+            " policy limits, source root or decision model"
         )
         return 1
     output_root.mkdir(parents=True, exist_ok=True)
@@ -247,6 +266,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "seed": args.seed,
         "temperature": args.temperature,
         "policy_limits": limits,
+        "source_root": source_root,
+        "decision_model": args.decision_model,
     }
     dates = [item["date"] for item in manifest["dates"]]
     incomplete = []
