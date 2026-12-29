@@ -87,6 +87,8 @@ def recorded_runs(folder: Path) -> list[dict[str, Any]]:
                     json.loads(config).get("memory_mode"),
                     json.loads(config).get("memory_style", MemoryStyle.EXTRACT.value),
                     json.loads(config).get("configuration", Configuration.A1.value),
+                    json.loads(config).get("seed"),
+                    json.loads(config).get("temperature"),
                     json.loads(config).get("policy_limits"),
                 ),
             }
@@ -129,11 +131,7 @@ def run_chain(
 
 
 def claim_root(output_root: Path, dataset: tuple[Any, ...]) -> bool:
-    """Atomically bind an output root to one batch's settings; True if they match.
-
-    A root claimed before configurations existed holds five settings and is A1;
-    one claimed before policy limits existed holds six.
-    """
+    """Atomically bind an output root to one batch's settings; True if they match."""
     with closing(sqlite3.connect(output_root / "batch.sqlite3", timeout=30)) as db, db:
         db.execute(
             "CREATE TABLE IF NOT EXISTS batch"
@@ -141,12 +139,7 @@ def claim_root(output_root: Path, dataset: tuple[Any, ...]) -> bool:
         )
         db.execute("INSERT OR IGNORE INTO batch VALUES (1, ?)", [json.dumps(dataset)])
         (settings,) = db.execute("SELECT settings FROM batch").fetchone()
-    claimed = json.loads(settings)
-    if len(claimed) == 5:
-        claimed.append(Configuration.A1.value)
-    if len(claimed) == 6:
-        claimed.append(None)
-    return tuple(claimed) == dataset
+    return tuple(json.loads(settings)) == dataset
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -174,6 +167,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="A0 runs one agent with the analysts' tools; A1 the agent hierarchy;"
         " A2 the analysts, then a typed decision and a policy.",
     )
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--temperature", type=float, default=0.0)
     parser.add_argument(
         "--max-volatility", type=float, help="A2 only: annualized, over 20 days."
     )
@@ -222,6 +217,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.memory_mode,
         args.memory_style,
         args.configuration,
+        args.seed,
+        args.temperature,
         limits and limits.model_dump(),
     )
     folders = (
@@ -232,7 +229,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if any(run["dataset"] != dataset for f in folders for run in recorded_runs(f)):
         print(
             f"Output root {output_root} holds runs of another dataset, source policy,"
-            " memory mode, memory style, configuration or policy limits"
+            " memory mode, memory style, configuration, seed, temperature or"
+            " policy limits"
         )
         return 1
     output_root.mkdir(parents=True, exist_ok=True)
@@ -246,6 +244,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "memory_mode": MemoryMode(args.memory_mode),
         "memory_style": MemoryStyle(args.memory_style),
         "configuration": Configuration(args.configuration),
+        "seed": args.seed,
+        "temperature": args.temperature,
         "policy_limits": limits,
     }
     dates = [item["date"] for item in manifest["dates"]]
