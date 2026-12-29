@@ -24,6 +24,10 @@ class OutcomeTests(unittest.IsolatedAsyncioTestCase):
             ("Execution: NO-GO", ("REJECTED", "opening")),
             ("Final decision: **REJECTED**", ("REJECTED", "heading")),
             ("Final decision: HOLD\nRisk: a BUY adds risk.", ("HOLD", "heading")),
+            ("**Recommendation:** **Hold** the position.", ("HOLD", "heading")),
+            ("Decision: Buy, Sell, or Hold.", ("FAILURE", "unparsed")),
+            ("Recommendation: Hold\nFinal decision: Sell", ("FAILURE", "unparsed")),
+            ("The research recommendation (Buy AMZN)", ("FAILURE", "unparsed")),
             ("We SELL the position.", ("SELL", "opening")),
         ):
             with self.subTest(report=report):
