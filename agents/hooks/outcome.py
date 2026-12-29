@@ -15,6 +15,9 @@ DECISION_HEADING = re.compile(
     r"(?i)[\W\d]*(?:(?:final|overall|trading|trade|execution|investment|transaction)\s+)*"
     r"(?:decision|action|recommendation|verdict)\W*"
 )
+TITLE_CASE_DECISION = re.compile(
+    rf"{DECISION_HEADING.pattern}(?<=:)\s*(?-i:(Buy|Sell|Hold|Reject(?:ed)?|No[- ]Go)\b)"
+)
 REFUSAL = re.compile(r"(?i)i[’']?m sorry|i can[’']?t|sorry")
 OPENING_CHARACTERS = 600
 
@@ -54,6 +57,9 @@ def classify_report(report: str) -> RunOutcome:
     for line, below in zip(lines, lines[1:]):
         if DECISION_HEADING.fullmatch(line) and (match := LABEL_LINE.match(below)):
             return _stated(match.group(1), "heading")
+    for line in lines:
+        if match := TITLE_CASE_DECISION.match(line):
+            return _stated(match.group(1).upper(), "heading")
     opening = LABEL.findall(body[:OPENING_CHARACTERS])
     found = {_stated(label, "opening") for label in opening}
     if len(found) == 1:
