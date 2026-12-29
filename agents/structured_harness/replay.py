@@ -15,13 +15,20 @@ from runtime.decision.contracts import Evidence, RiskMetrics
 from runtime.decision.decision_model import ask, decision_model
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
+    from runtime.core.context import RunConfig
     from runtime.execution.lifecycle import RunRuntime
 
 
-def committed_run(folder: Path, date: str) -> tuple[str, dict[str, str]]:
-    """The run ID and state of the folder's succeeded A2 run on this date."""
+def committed_run(config: RunConfig) -> tuple[str, dict[str, str]]:
+    """The run ID and state of the succeeded A2 run with this date, dataset and limits."""
+    expected = (
+        config.current_date,
+        "SUCCEEDED",
+        "A2",
+        config.dataset_hash,
+        config.policy_limits.model_dump(),
+    )
+    folder = config.source_root / config.output_root.name
     for path in sorted(folder.glob("*/run.sqlite3")):
         with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
             if path.stat().st_size == 0:
@@ -30,14 +37,17 @@ def committed_run(folder: Path, date: str) -> tuple[str, dict[str, str]]:
             state = dict(db.execute("SELECT key,value FROM state"))
         if row is None:
             continue
-        identity, config = json.loads(row[0]), json.loads(row[1])
-        if (identity["current_date"], config["configuration"], row[2]) == (
-            date,
-            "A2",
-            "SUCCEEDED",
-        ):
+        identity, source = json.loads(row[0]), json.loads(row[1])
+        found = (
+            identity["current_date"],
+            row[2],
+            source["configuration"],
+            source["dataset_hash"],
+            source["policy_limits"],
+        )
+        if found == expected:
             return identity["run_id"], state
-    raise ContractError("The source root has no succeeded A2 run for this date")
+    raise ContractError("The source root has no matching succeeded A2 run")
 
 
 class ReplayHarness:
@@ -46,9 +56,7 @@ class ReplayHarness:
 
     async def invoke_async(self, message: str) -> AgentResult:
         runtime, config = self.runtime, self.runtime.config
-        run_id, state = committed_run(
-            config.source_root / config.output_root.name, config.current_date
-        )
+        run_id, state = committed_run(config)
         evidence = Evidence.model_validate_json(state["evidence"])
         risk = RiskMetrics.model_validate_json(state["risk"])
         runtime.store.commit_results(

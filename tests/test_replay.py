@@ -12,7 +12,8 @@ from test_structured_harness import LIMITS
 
 import main
 from runtime.core.context import RunConfig
-from runtime.decision.contracts import Evidence, Probabilities
+from runtime.core.errors import RunExecutionError
+from runtime.decision.contracts import Evidence, PolicyLimits, Probabilities
 from runtime.decision.provider import most_probable
 from runtime.execution.lifecycle import create_run
 
@@ -44,18 +45,18 @@ class ReplayTests(unittest.IsolatedAsyncioTestCase):
             ) as ask,
             patch("strands.Agent.invoke_async") as agent,
         ):
-            result = await main.run_analysis(
-                "AAPL",
-                "2025-08-01",
-                **options
-                | {
-                    "output_root": root / "a3/aapl",
-                    "configuration": "A3",
-                    "source_root": root / "a2",
-                    "decision_model": "http://localhost:8000/v1/systemone",
-                },
-            )
+            options |= {
+                "output_root": root / "a3/aapl",
+                "configuration": "A3",
+                "source_root": root / "a2",
+                "decision_model": "http://localhost:8000/v1/systemone",
+            }
+            result = await main.run_analysis("AAPL", "2025-08-01", **options)
+            options["policy_limits"] = PolicyLimits(max_volatility=0.9, max_misses=2)
+            with self.assertRaises(RunExecutionError):
+                await main.run_analysis("AAPL", "2025-08-01", **options)
         agent.assert_not_called()
+        ask.assert_awaited_once()
         self.assertEqual(ask.await_args.args[2:], (evidence, RISK))
         values = json.loads(result.state_path.read_text(encoding="utf-8"))
         self.assertEqual(
