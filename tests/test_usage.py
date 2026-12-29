@@ -82,13 +82,20 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
         )
         with patch.object(reflection, "AsyncOpenAI") as client:
             session = client.return_value.__aenter__.return_value
-            session.chat.completions.create = AsyncMock(return_value=response)
+            session.chat.completions.create = AsyncMock(
+                side_effect=(TimeoutError(), response)
+            )
+            with self.assertRaises(TimeoutError):
+                await reflection.complete(self.runtime, "trader", "Reflect", 1)
             await reflection.complete(self.runtime, "trader", "Reflect", 2)
-        [event] = self.events("usage")
+        [failed, event] = self.events("usage")
         self.assertEqual(
             [event[k] for k in ("agent_id", "attempt", "input_tokens")]
             + [event[k] for k in ("output_tokens", "cached_tokens")],
             ["trader", 2, 30, 5, 10],
+        )
+        self.assertEqual(
+            (failed["input_tokens"], failed["error"]), (None, "TimeoutError")
         )
 
 

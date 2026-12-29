@@ -35,7 +35,7 @@ tags, and the statistics of the analysis.
   each group's model, base URL and service tier. `main.py` binds an output root to them
   as it does to memory settings, so seeds and configurations never share a root.
 - DL-002: Each model call attempt commits a `usage` event: agent, invocation, attempt,
-  model, service tier, input tokens (cached ones included), output and cached tokens,
+  model, requested service tier, input tokens (cached ones included), output and cached tokens,
   duration and error class. Tokens are null when a failed call returned none.
   Reflection and evidence calls are included, with no invocation. Each tool call commits
   a `tool` event: agent, invocation, tool, duration and whether it failed. Spans carry
