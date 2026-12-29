@@ -77,13 +77,14 @@ class ReviewUnitTests(unittest.TestCase):
             style="EXTRACT",
             tickers=(),
             configuration="A1",
+            decision=(),
         ):
             arguments = ["--dataset-id", dataset_id, "--dataset-hash", dataset_hash]
             arguments += [f"--ticker={ticker}" for ticker in tickers]
             arguments += ["--dataset-root", str(datasets)]
             arguments += ["--output-root", str(self.root / output)]
             arguments += ["--memory-mode", memory, "--memory-style", style]
-            arguments += ["--configuration", configuration]
+            arguments += ["--configuration", configuration, *decision]
             with (
                 patch.object(main, "run_analysis", side_effect=analyze),
                 patch("sys.stdout", new_callable=io.StringIO) as output,
@@ -151,6 +152,12 @@ class ReviewUnitTests(unittest.TestCase):
         self.assertEqual(batch("study", digest, "old", configuration="A0")[0], 1)
         self.assertEqual(calls, [("MSFT", day) for day in dates])
         self.assertEqual(batch("study", digest, "old", tickers=["MSFT"])[0], 0)
+        # Two A2 batches that differ only in seed never share a root (spec 009 A2).
+        limits = ("--max-volatility=0.6", "--max-misses=3")
+        for seed, status in (("1", 0), ("1", 0), ("2", 1)):
+            options = (*limits, f"--seed={seed}")
+            result = batch("study", digest, "a2", configuration="A2", decision=options)
+            self.assertEqual(result[0], status)
 
     def test_report_follows_workflow_with_final_decision_last(self):
         values = self.runtime.store.read_snapshot().values
