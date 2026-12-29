@@ -75,8 +75,7 @@ tags, and the statistics of the analysis.
 - DL-008: A frozen `HarnessConfig` holds, for `A1S`, `A2` and `A3`: which debates run,
   the rounds of each debate (a prefix of opening, rebuttal, clarification), memory mode,
   style and lessons retrieved, a prompt variant per agent, and the decision mechanism.
-  Prompt variants are files beside `prompt.txt`. Its hash is the run's
-  `harness_revision`. `A1` records a constant revision because the model chooses its
+  It is a folder of files (spec 012 HR-001) whose hash is the run's `harness_revision`. `A1` records a constant revision because the model chooses its
   stages.
 
 ### Structured harness (A2)
