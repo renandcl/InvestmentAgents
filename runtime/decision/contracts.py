@@ -6,9 +6,10 @@ import math
 from enum import StrEnum
 from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, model_validator
 
-type Share = Annotated[float, Field(ge=0, le=1)]
+# Bedrock refuses minimum and maximum in a reply schema; pydantic still checks them.
+type Share = Annotated[float, Field(ge=0, le=1), WithJsonSchema({"type": "number"})]
 
 
 class Contract(BaseModel):

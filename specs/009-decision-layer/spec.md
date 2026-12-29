@@ -80,7 +80,9 @@ tags, and the statistics of the analysis.
 - DL-009: The analysts keep their A1 prompts. One extraction call, counted in usage,
   turns the four reports into typed `Evidence`: per source a direction, strength,
   confidence, risk flags and the report hash. The schema has no action or verdict field
-  and the extraction prompt ignores any transaction proposal in the reports.
+  and the extraction prompt ignores any transaction proposal in the reports. A reply that
+  fails the schema is asked for once more with the error; a second failure fails the run,
+  and the chain retries the date.
 - DL-010: Risk metrics are computed without a model from the copy's `prices.json`
   (trailing 20- and 60-day volatility, 5- and 20-day return, 60-day drawdown) and
   the run's logged misses (refused or empty requests; a request served over a shortened
