@@ -57,7 +57,8 @@ tags, and the statistics of the analysis.
   the uppercase label under a decision heading, else a title-case one directly after a
   line-opening decision word and colon (`Recommendation: Hold`) or alone on the line
   below a decision heading, unless it opens a menu or
-  such lines disagree, else the only uppercase label in the opening. `A0` uses the same classifier, and `analyze_runs` reads its labels from it. A standalone agent run
+  such lines disagree, else the only uppercase label in the opening. `A0` uses the same classifier, and
+  `analyze_runs` applies it to every saved final report, not to the stored outcome. A standalone agent run
   has no final report and commits no outcome.
 - DL-005: With memory `OFF`, a chain records the failed date and continues with the
   next date. With `PERSISTENT` memory it still stops, because later seeds depend on it.

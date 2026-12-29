@@ -69,7 +69,10 @@ class AnalyzeRunsTests(unittest.TestCase):
             scoring = []
             for ticker, calls in CALLS.items():
                 for date, call, close in zip(DATES, calls, CLOSES):
-                    state = {"investment_manager_report": f"Decision: {call}"}
+                    state = {
+                        "investment_manager_report": f"Decision: {call}",
+                        "outcome": '{"label": "FAILURE", "cause": "unparsed"}',
+                    }
                     write_run(root / ticker / date, ticker, date, "A0", state)
                     scoring.append(
                         {
