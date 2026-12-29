@@ -52,8 +52,9 @@ async def structured[T: Contract](
     agent.hooks.add_hook(UsageRecorder(runtime.store, retry))
 
     def read_tools_first(event: BeforeToolCallEvent) -> None:
-        calls = [b for b in event.agent.messages[-1]["content"] if "toolUse" in b]
-        if event.tool_use["name"] == contract.__name__ and len(calls) > 1:
+        content = event.agent.messages[-1]["content"]
+        names = {b["toolUse"]["name"] for b in content if "toolUse" in b}
+        if event.tool_use["name"] == contract.__name__ and len(names) > 1:
             event.cancel_tool = "Read the tool result first, then answer."
 
     if tools:
