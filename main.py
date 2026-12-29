@@ -183,7 +183,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--decision-model",
-        help="A3 only: a decision server's URL, or a Jev model ID such as jev-1.14.0.",
+        help="A3 only: the Jev model ID, such as jev-1.14.0.",
     )
     parser.add_argument(
         "--ticker",

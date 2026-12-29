@@ -8,11 +8,12 @@ from contextlib import closing
 from typing import TYPE_CHECKING
 
 from strands.agent import AgentResult
+from strands.decisions import TypeSafeDecisionModel
 
 from agents.hooks.contracts import ContractError
 from agents.structured_harness.harness import commit_decision
 from runtime.decision.contracts import Evidence, RiskMetrics
-from runtime.decision.decision_model import ask, decision_model
+from runtime.decision.decision_model import ask
 
 if TYPE_CHECKING:
     from runtime.core.context import RunConfig
@@ -65,6 +66,6 @@ class ReplayHarness:
                 "evidence_orchestrator_report": evidence.model_dump(),
             }
         )
-        model = decision_model(config.decision_model)
+        model = TypeSafeDecisionModel(model_id=config.decision_model)
         decision = await ask(runtime, model, evidence, risk)
         return commit_decision(runtime, evidence, risk, decision)

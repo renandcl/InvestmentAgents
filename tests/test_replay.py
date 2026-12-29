@@ -38,18 +38,22 @@ class ReplayTests(unittest.IsolatedAsyncioTestCase):
         )
         with source.store._transaction(write=True) as db:
             db.execute("UPDATE run SET status='SUCCEEDED'")
-        answer = most_probable(Probabilities(BUY=0.1, HOLD=0.2, SELL=0.7), "decider")
+        answer = most_probable(Probabilities(BUY=0.1, HOLD=0.2, SELL=0.7), "jev")
         with (
             patch(
                 "agents.structured_harness.replay.ask", AsyncMock(return_value=answer)
             ) as ask,
             patch("strands.Agent.invoke_async") as agent,
+            patch.dict(
+                "os.environ",
+                {"TYPESAFE_API_KEY": "key"},  # pragma: allowlist secret
+            ),
         ):
             options |= {
                 "output_root": root / "a3/aapl",
                 "configuration": "A3",
                 "source_root": root / "a2",
-                "decision_model": "http://localhost:8000/v1/systemone",
+                "decision_model": "jev-1.14.0",
             }
             result = await main.run_analysis("AAPL", "2025-08-01", **options)
             options["policy_limits"] = PolicyLimits(max_volatility=0.9, max_misses=2)
