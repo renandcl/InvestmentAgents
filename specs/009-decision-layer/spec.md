@@ -31,9 +31,10 @@ tags, and the statistics of the analysis.
 ### Identity and telemetry
 
 - DL-001: `RunConfig` gains `configuration` (default `A1`), `seed` (default 0) and
-  `temperature` (default 0.0). Every model call sends both. Provenance records them with
-  each group's model, base URL and service tier. `main.py` binds an output root to them
-  as it does to memory settings, so seeds and configurations never share a root.
+  `temperature` (default 0.0). Every model call sends both. `A2` also
+  requires policy limits, without a default. Provenance records them with each group's
+  model, base URL and service tier. `main.py` binds an output root to them as it does to
+  memory settings, so seeds and configurations never share a root.
 - DL-002: Each model call attempt commits a `usage` event: agent, invocation, attempt,
   model, requested service tier, input tokens (cached ones included), output and cached tokens,
   duration and error class. Tokens are null when a failed call returned none.

@@ -157,7 +157,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--configuration",
-        choices=[configuration.value for configuration in Configuration],
+        choices=[configuration.value for configuration in ROOT_AGENTS],
         default=Configuration.A1.value,
         help="A0 runs one agent with the analysts' tools; A1 the agent hierarchy.",
     )
