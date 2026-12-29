@@ -89,3 +89,12 @@ class PolicyLimits(Contract):
     max_volatility: float
     max_misses: int
     tau_low: Share = 0.0
+
+
+class DecisionSettings(Contract):
+    """How `A2` decides; seed and temperature go to its evidence and decision calls."""
+
+    limits: PolicyLimits
+    seed: int = 0
+    temperature: float = 0.0
+    confidence_samples: Annotated[int, Field(ge=1)] = 1

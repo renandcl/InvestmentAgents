@@ -18,6 +18,7 @@ from runtime.core.errors import (
     UnsafeRunPath,
     UnsupportedExecutionMode,
 )
+from runtime.decision.contracts import DecisionSettings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODEL_GROUPS = (
@@ -76,10 +77,11 @@ class MemoryStyle(StrEnum):
 
 
 class Configuration(StrEnum):
-    """The harness a run executes (spec 009): one agent or the A1 hierarchy."""
+    """The harness a run executes (spec 009): one agent, A1 or A2."""
 
     A0 = "A0"
     A1 = "A1"
+    A2 = "A2"
 
 
 def utc_now() -> str:
@@ -163,6 +165,7 @@ class RunConfigOptions(TypedDict, total=False):
     dataset_hash: str
     dataset_root: Path
     configuration: Configuration
+    decision: DecisionSettings | None
 
 
 def resolve_models(
@@ -199,6 +202,7 @@ class RunConfig:
     dataset_hash: str = ""
     dataset_root: Path = REPO_ROOT / "data" / "datasets"
     configuration: Configuration = Configuration.A1
+    decision: DecisionSettings | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -228,6 +232,8 @@ class RunConfig:
             ) from None
         if style == MemoryStyle.REFLECT and mode != MemoryMode.PERSISTENT:
             raise InvalidRunConfig("Reflection memory requires PERSISTENT memory")
+        if (configuration == Configuration.A2) != (self.decision is not None):
+            raise InvalidRunConfig("A2, and only A2, requires decision settings")
         try:
             root = Path(self.output_root).expanduser().absolute()
         except (TypeError, ValueError):
