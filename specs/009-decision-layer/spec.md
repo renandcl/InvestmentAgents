@@ -98,17 +98,22 @@ tags, and the statistics of the analysis.
   `--max-volatility 0.68` (0.6785 rounded up; the seven study-2 tickers pooled, all
   daily bars before 2026-02-27) and `--max-misses 1` (the 266 memory-off A1 runs, so
   it comes from the study weeks; no returns or decisions were used).
+  Two more limits complete the thesis policy: `--max-drawdown 0.32` on the 60-day
+  drawdown (0.3196 rounded up, by the volatility limit's rule and data) and
+  `--min-dollar-volume 100000000` on the 20-day average of close times volume. That floor
+  keeps a US$1 million position at 1% of daily volume. The `A2` runs were made without
+  them, so the analysis applies both to their frozen prices and no run is repeated.
 - DL-011: A decision provider maps evidence and risk metrics to a `Decision`: action
   `BUY`, `HOLD` or `SELL`, a probability per action and the provider identity. The `A2`
   provider is the investment manager group's model, whose reply is the same kind of tool
   call and gives the three probabilities; the action is the most probable one, and a tie
   is `HOLD`. Its confidence is the stated top probability.
 - DL-012: A pure `PolicyEngine` maps decision, risk metrics, calibration map and limits
-  to the outcome: `REJECTED` on a volatility limit, on more misses than the cap, or on
-  a reply that fails the schema twice; `ABSTAIN` when calibrated confidence is below
-  tau_low; otherwise the action. Until a calibration exists the map is the identity and
-  tau_low is 0. The run commits `evidence`, `risk`, `decision` and `outcome`; its limits
-  are in its configuration.
+  to the outcome: `REJECTED` on a volatility, drawdown or liquidity limit, on more
+  misses than the cap, or on a reply that fails the schema twice; `ABSTAIN` when
+  calibrated confidence is below tau_low; otherwise the action. Until a calibration
+  exists the map is the identity and tau_low is 0. The run commits `evidence`, `risk`,
+  `decision` and `outcome`; its limits are in its configuration.
   The analysis also reports `A2` and `A3` with tau_low at 0.50 on the top probability:
   an authorized decision below it counts as `ABSTAIN`. The value was fixed on 2026-12-29,
   before any `A2` or `A3` return was compared, and no run is repeated for it.
@@ -187,6 +192,8 @@ No decision model is trained: `A3` asks a ready-made one through Strands decisio
   `configuration` or `temperature` existed takes no new run.
 - A14: On a fixture, changing a test week's return changes neither the fitted map nor
   tau_low.
+- A15: A drawdown above its limit and a dollar volume below its floor are each
+  `REJECTED`.
 
 ## Tradeoffs and risks
 
