@@ -59,7 +59,10 @@ class ReplyModel(WorkflowModel):
         calls = (
             [(agent_id, {"message": "report"}) for agent_id in ANALYSTS]
             if reply is ANALYSTS
-            else [("ask_decision_model" if "question" in reply else typed, reply)]
+            else [
+                ("ask_decision_model" if "question" in call else typed, call)
+                for call in (reply if isinstance(reply, list) else [reply])
+            ]
         )
         yield {"messageStart": {"role": "assistant"}}
         for name, arguments in calls:

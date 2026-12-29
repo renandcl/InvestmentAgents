@@ -81,9 +81,14 @@ class ReplayTests(unittest.IsolatedAsyncioTestCase):
         answer = most_probable(Probabilities(BUY=0.1, HOLD=0.2, SELL=0.7), "jev")
         question = {"question": "Is the risk too high?"}
         own = {"BUY": 0.6, "HOLD": 0.3, "SELL": 0.1}
-        for replies, asked in (((question, own), [question]), ((own,), [])):
+        early = {"BUY": 0.1, "HOLD": 0.1, "SELL": 0.8}
+        for name, replies, asked in (
+            ("asked", (question, own), [question]),
+            ("alone", (own,), []),
+            ("together", ([question, early], own), [question]),
+        ):
             with (
-                self.subTest(asked=asked),
+                self.subTest(name),
                 patch(
                     "runtime.decision.tool_agent.ask", AsyncMock(return_value=answer)
                 ),
@@ -96,7 +101,7 @@ class ReplayTests(unittest.IsolatedAsyncioTestCase):
                     {"TYPESAFE_API_KEY": "key"},  # pragma: allowlist secret
                 ),
             ):
-                options["output_root"] = self.root / f"a3t-{len(asked)}/aapl"
+                options["output_root"] = self.root / f"{name}/aapl"
                 result = await main.run_analysis("AAPL", "2025-08-01", **options)
             values = json.loads(result.state_path.read_text(encoding="utf-8"))
             self.assertEqual(
