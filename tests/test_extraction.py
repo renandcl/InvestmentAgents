@@ -75,12 +75,13 @@ class ExtractionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_evidence_needs_the_four_reports_and_no_verdict(self):
         typed = dict.fromkeys(SOURCES, SIGNAL)
-        evidence = await self.gather(typed, ANALYSTS, VERDICT, typed)
+        evidence = await self.gather(typed, ANALYSTS, VERDICT, ANALYSTS, typed)
         self.assertEqual(evidence.news.strength, 0.7)
-        _, early, reported, refused = self.model.prompts
+        _, early, reported, refused, repeated = self.model.prompts
         self.assertIn("Call the analysts first", early)
         self.assertIn("social_media_analyst text", reported)
         self.assertIn("Validation failed", refused)
+        self.assertEqual(repeated.count("All reports are saved"), len(ANALYSTS))
 
     async def test_an_orchestrator_that_never_gives_valid_evidence_fails(self):
         with self.assertRaises(ContractError):

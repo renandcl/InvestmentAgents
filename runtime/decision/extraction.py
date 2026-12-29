@@ -29,10 +29,13 @@ REPORT_KEYS = (
 async def gather_evidence(
     runtime: RunRuntime, analysts: Sequence[AgentTool]
 ) -> Evidence:
-    def require_reports(event: BeforeToolCallEvent) -> None:
+    def check_order(event: BeforeToolCallEvent) -> None:
         state = runtime.store.read_snapshot().values
         missing = [key for key in REPORT_KEYS if not state.get(key)]
-        if event.tool_use["name"] == Evidence.__name__ and missing:
+        if event.tool_use["name"] != Evidence.__name__:
+            if not missing:
+                event.cancel_tool = "All reports are saved. Return the evidence."
+        elif missing:
             event.cancel_tool = (
                 f"Call the analysts first. Missing: {', '.join(missing)}"
             )
@@ -43,7 +46,7 @@ async def gather_evidence(
         Evidence,
         PROMPT.format(ticker=runtime.context.ticker, date=runtime.context.current_date),
         tools=analysts,
-        hooks=[require_reports],
+        hooks=[check_order],
         turns=len(analysts) + MODEL_CALLS,
     )
     if evidence is None:
