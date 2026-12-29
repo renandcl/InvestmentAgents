@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from strands import Agent
+from strands.hooks import BeforeToolCallEvent
 from strands.models.openai import OpenAIModel
 from strands.types.exceptions import StructuredOutputException
 
@@ -49,6 +50,15 @@ async def structured[T: Contract](
     )
     # Added last: after-call hooks run in reverse, so this precedes the retry.
     agent.hooks.add_hook(UsageRecorder(runtime.store, retry))
+
+    def read_tools_first(event: BeforeToolCallEvent) -> None:
+        content = event.agent.messages[-1]["content"]
+        names = {b["toolUse"]["name"] for b in content if "toolUse" in b}
+        if event.tool_use["name"] == contract.__name__ and len(names) > 1:
+            event.cancel_tool = "Read the tool result first, then answer."
+
+    if tools:
+        agent.hooks.add_callback(BeforeToolCallEvent, read_tools_first)
     try:
         result = await agent.invoke_async(
             prompt,

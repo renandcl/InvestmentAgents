@@ -112,6 +112,23 @@ class AnalyzeRunsTests(unittest.TestCase):
             [run["decision"] for run in limited], ["ABSTAIN", "REJECT", "ABSTAIN"]
         )
 
+    def test_an_a3t_run_shows_if_it_asked_and_followed_its_tool(self):
+        asked = [{"answer": {"action": action}} for action in ("BUY", "SELL")]
+        with TemporaryDirectory() as temporary:
+            for date, action, consultations in zip(
+                DATES, ("SELL", "BUY", "BUY"), (asked, asked, [])
+            ):
+                state = {
+                    "outcome": json.dumps({"label": action, "cause": "authorized"}),
+                    "decision": json.dumps({"action": action, "confidence": 0.6}),
+                    "risk": json.dumps({"drawdown_60d": -0.1}),
+                    "consultations": json.dumps(consultations),
+                }
+                folder = Path(temporary) / "AAPL" / date
+                write_run(folder, "AAPL", date, "A3T", state)
+            runs = load_runs(Path(temporary))
+        self.assertEqual([r["followed_tool"] for r in runs], [True, False, None])
+
     def test_tokens_come_from_the_run_events(self):
         call = {"agent_id": "trader", "output_tokens": 5, "cached_tokens": 10}
         failed = {"agent_id": "trader", "output_tokens": None, "cached_tokens": 0}
