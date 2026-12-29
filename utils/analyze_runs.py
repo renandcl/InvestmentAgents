@@ -60,11 +60,12 @@ def load_runs(output_root: Path) -> list[dict[str, Any]]:
         con.close()
         ident = json.loads(identity)
         configuration = json.loads(config).get("configuration", Configuration.A1)
-        if "outcome" in state:
+        report = state.get("investment_manager_report") or ""
+        if "outcome" in state and not report:
             typed = json.loads(state["outcome"])
             label = named(RunOutcome(OutcomeLabel(typed["label"]), typed["cause"]))
         else:
-            label = decision(state.get("investment_manager_report") or "")
+            label = decision(report)
         path = db.parent / "misses.json"
         misses = json.loads(path.read_text())["misses"] if path.exists() else []
         runs.append(
