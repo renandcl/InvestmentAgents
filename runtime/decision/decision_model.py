@@ -24,7 +24,7 @@ QUESTION = (
 def decision_model(name: str) -> DecisionModel:
     """A System One server's URL, such as Strands Decider's, or a Jev model ID."""
     if name.startswith("http"):
-        return HttpDecisionModel(endpoint=name)
+        return HttpDecisionModel(endpoint=name, timeout=600)
     return TypeSafeDecisionModel(model_id=name)
 
 
