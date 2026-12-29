@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from contextlib import closing
@@ -19,6 +20,11 @@ class CommittedRun:
     date: str
     evidence: Evidence
     risk: RiskMetrics
+
+    @property
+    def sha256(self) -> str:
+        content = self.evidence.model_dump_json() + self.risk.model_dump_json()
+        return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
 def committed_runs(root: Path, dataset_hash: str) -> list[CommittedRun]:

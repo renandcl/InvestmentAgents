@@ -18,7 +18,29 @@ from runtime.store.artifacts import collect_misses
 if TYPE_CHECKING:
     from strands.agent import AgentResult
 
+    from runtime.decision.contracts import Evidence, RiskMetrics
+    from runtime.decision.provider import DecisionProvider
     from runtime.execution.lifecycle import RunRuntime
+
+
+async def decide_and_commit(
+    runtime: RunRuntime,
+    evidence: Evidence,
+    risk: RiskMetrics,
+    provider: DecisionProvider,
+) -> None:
+    limits = runtime.config.decision.limits
+    decision = await provider.decide(evidence, risk)
+    outcome = PolicyEngine(limits).evaluate(decision, risk)
+    policy_hash = hashlib.sha256(limits.model_dump_json().encode("utf-8")).hexdigest()
+    runtime.store.commit_results(
+        {
+            "evidence": evidence.model_dump(),
+            "risk": risk.model_dump(),
+            "decision": decision and decision.model_dump(),
+            "outcome": asdict(outcome) | {"policy_hash": policy_hash},
+        }
+    )
 
 
 class StructuredHarness:
@@ -41,16 +63,5 @@ class StructuredHarness:
         provider = LlmProvider(
             runtime, settings.seed, settings.temperature, settings.confidence_samples
         )
-        decision = await provider.decide(evidence, risk)
-        outcome = PolicyEngine(settings.limits).evaluate(decision, risk)
-        limits = settings.limits.model_dump_json().encode("utf-8")
-        runtime.store.commit_results(
-            {
-                "evidence": evidence.model_dump(),
-                "risk": risk.model_dump(),
-                "decision": decision and decision.model_dump(),
-                "outcome": asdict(outcome)
-                | {"policy_hash": hashlib.sha256(limits).hexdigest()},
-            }
-        )
+        await decide_and_commit(runtime, evidence, risk, provider)
         return result

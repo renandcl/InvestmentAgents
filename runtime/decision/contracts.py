@@ -98,3 +98,11 @@ class DecisionSettings(Contract):
     seed: int = 0
     temperature: float = 0.0
     confidence_samples: Annotated[int, Field(ge=1)] = 1
+
+
+class ReplaySource(Contract):
+    """What an `A3` run decides from, and with which fitted model."""
+
+    run_id: str
+    evidence_sha256: str
+    model_sha256: str

@@ -128,7 +128,8 @@ class RunRuntime:
         if self._executing or self.store.status() != "CREATED":
             raise RunNotWritable("A run can execute only once")
         if required_report_key not in {
-            key for spec in AGENT_SPECS.values() for key in spec.output_keys
+            "outcome",  # An A3 replay writes no report.
+            *(key for spec in AGENT_SPECS.values() for key in spec.output_keys),
         }:
             raise ContractError("Unknown root report")
         self._executing = True

@@ -112,8 +112,9 @@ tags, and the statistics of the analysis.
   only the provider and the policy engine. No analyst runs again.
 - DL-014: The primary provider is a multinomial logistic model in numpy over evidence
   and risk features. Fitting takes a cutoff date and refuses any label whose exit is not
-  before it, through the spec 010 outcome function. The fitted model, its training row
-  count and its hash are committed as an artifact.
+  before it, through the spec 010 outcome function. The fitted model is a JSON file
+  with its cutoff, training row count and label rule; each replay records its hash. Only
+  runs dated from the cutoff on are replayed.
 - DL-015: The optional provider posts to Jev's `/v1/systemone` with model `jev-1.14.0`
   and locally defined questions (action choice, conviction, risk score). The state is
   rendered from evidence and risk metrics only. Replies are cached by the SHA-256 of
