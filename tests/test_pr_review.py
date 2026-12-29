@@ -108,7 +108,7 @@ class ReviewUnitTests(unittest.TestCase):
                     "UPDATE run SET config="
                     "json_remove(config,'$.memory_style','$.configuration')"
                 )
-        interrupted = next((self.root / "study-runs").iterdir()) / uuid4().hex
+        interrupted = next((self.root / "study-runs").glob("*/")) / uuid4().hex
         interrupted.mkdir()
         (interrupted / "run.sqlite3").touch()
         self.assertEqual(batch("study", digest)[0], 0)
