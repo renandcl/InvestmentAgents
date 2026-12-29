@@ -54,6 +54,9 @@ def load_runs(output_root: Path) -> list[dict[str, Any]]:
             " from run"
         ).fetchone()
         state = dict(con.execute("select key, value from state"))
+        calls = con.execute(
+            "select kind, details from events where kind in ('usage', 'tool')"
+        ).fetchall()
         con.close()
         ident = json.loads(identity)
         configuration = json.loads(config).get("configuration", Configuration.A1)
@@ -80,15 +83,40 @@ def load_runs(output_root: Path) -> list[dict[str, Any]]:
                     else None
                 ),
                 "misses": sorted({f"{m['tool']}:{m['reason']}" for m in misses}),
+                "calls": [(kind, json.loads(details)) for kind, details in calls],
             }
         )
     return runs
 
 
 def attach_usage(runs: list[dict[str, Any]], mlflow_db: Path) -> None:
+    """Total each run's calls from its events, or from MLflow when it has none."""
+    for run in runs:
+        usage, agents = Counter(), Counter()
+        for kind, call in run["calls"]:
+            if kind == "tool":
+                usage["tools"] += 1
+                usage["tool_errors"] += call["failed"]
+                continue
+            tokens_in, tokens_out = (
+                call["input_tokens"] or 0,
+                call["output_tokens"] or 0,
+            )
+            usage["calls"] += 1
+            usage["input"] += tokens_in
+            usage["output"] += tokens_out
+            usage["cached"] += call["cached_tokens"]
+            agents[call["agent_id"]] += tokens_in + tokens_out
+        run["usage"], run["agent_tokens"] = dict(usage), dict(agents)
+        if run["finished"]:
+            run["minutes"] = (_ms(run["finished"]) - _ms(run["started"])) / 60000
+    if untracked := [r for r in runs if r["status"] == "SUCCEEDED" and not r["calls"]]:
+        attach_traces(untracked, mlflow_db)
+
+
+def attach_traces(finished: list[dict[str, Any]], mlflow_db: Path) -> None:
     con = sqlite3.connect(f"file:{mlflow_db}?mode=ro", uri=True)
     traces = con.execute("select request_id, timestamp_ms from trace_info").fetchall()
-    finished = [r for r in runs if r["finished"]]
     for run in finished:
         lo, hi = _ms(run["started"]) - 5000, _ms(run["finished"])
         run["traces"] = [t for t, ts in traces if lo <= ts <= hi]
@@ -120,7 +148,6 @@ def attach_usage(runs: list[dict[str, Any]], mlflow_db: Path) -> None:
                     tin or 0
                 ) + int(tout or 0)
         run["usage"], run["agent_tokens"] = dict(usage), dict(agents)
-        run["minutes"] = (_ms(run["finished"]) - _ms(run["started"])) / 60000
 
 
 def leakage(dataset: Path) -> dict[str, int]:

@@ -5,14 +5,14 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from utils.analyze_runs import decision, load_runs, performance
+from utils.analyze_runs import attach_usage, decision, load_runs, performance
 
 DATES = ("2026-01-09", "2026-01-16", "2026-01-23")
 CALLS = {"AAPL": ("BUY", "HOLD", "BUY"), "MSFT": ("HOLD", "HOLD", "HOLD")}
 CLOSES = (110.0, 90.0, 105.0)
 
 
-def write_run(folder, ticker, date, configuration, state):
+def write_run(folder, ticker, date, configuration, state, events=()):
     folder.mkdir(parents=True)
     with closing(sqlite3.connect(folder / "run.sqlite3")) as db, db:
         db.execute(
@@ -28,6 +28,8 @@ def write_run(folder, ticker, date, configuration, state):
         )
         db.execute("CREATE TABLE state (key, value)")
         db.executemany("INSERT INTO state VALUES (?, ?)", state.items())
+        db.execute("CREATE TABLE events (kind, details)")
+        db.executemany("INSERT INTO events VALUES (?, ?)", events)
 
 
 class AnalyzeRunsTests(unittest.TestCase):
@@ -98,6 +100,26 @@ class AnalyzeRunsTests(unittest.TestCase):
             [(run["decision"], run["trader"]) for run in runs],
             [("SELL", None), ("REJECT", None), ("ABSTAIN", None)],
         )
+
+    def test_tokens_come_from_the_run_events(self):
+        call = {"agent_id": "trader", "output_tokens": 5, "cached_tokens": 10}
+        failed = {"agent_id": "trader", "output_tokens": None, "cached_tokens": 0}
+        events = [
+            ("usage", json.dumps(call | {"input_tokens": 30})),
+            ("usage", json.dumps(failed | {"input_tokens": None})),
+            ("tool", json.dumps({"failed": True})),
+        ]
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary) / "AAPL" / DATES[0]
+            write_run(folder, "AAPL", DATES[0], "A2", {}, events)
+            [run] = runs = load_runs(Path(temporary))
+            attach_usage(runs, Path("no-mlflow.db"))
+        self.assertEqual(
+            run["usage"],
+            {"calls": 2, "input": 30, "output": 5, "cached": 10}
+            | {"tools": 1, "tool_errors": 1},
+        )
+        self.assertEqual(run["agent_tokens"], {"trader": 35})
 
     def test_flat_and_one_week_batches_are_scored(self):
         for label, dates in (("HOLD", DATES), ("BUY", DATES[:1])):
