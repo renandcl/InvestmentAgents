@@ -85,6 +85,7 @@ def load_runs(
                 "finished": finished,
                 "error": json.loads(error) if error else None,
                 "decision": label,
+                "typed": json.loads(state.get("decision") or "null"),
                 "trader": (
                     decision(state.get("trader_report") or "")
                     if configuration == Configuration.A1
