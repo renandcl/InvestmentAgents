@@ -12,8 +12,8 @@ from test_decision import SIGNAL, SOURCES
 from test_run_integration import WorkflowModel
 from test_run_store import publish
 
+from agents.evidence_orchestrator.agent import EvidenceOrchestrator
 from agents.hooks.contracts import ContractError
-from agents.structured_harness.orchestrator import EvidenceOrchestrator
 
 ANALYSTS = (
     "fundamentals_analyst",
@@ -24,18 +24,18 @@ ANALYSTS = (
 VERDICT = dict.fromkeys(SOURCES, SIGNAL | {"action": "BUY"})
 
 
-def fake_analysts(runtime):
-    """One tool per analyst that commits its report, as the real ones do."""
+def fake_analysts(orchestrator):
+    """Sets one tool per analyst that commits its report, as the real ones do."""
 
     def analyst(agent_id):
         @tool(name=agent_id, description=agent_id)
         def report(message: str) -> str:
-            publish(runtime.store, agent_id, f"{agent_id} text")
+            publish(orchestrator.runtime.store, agent_id, f"{agent_id} text")
             return f"{agent_id} text"
 
         return report
 
-    return [analyst(agent_id) for agent_id in ANALYSTS]
+    orchestrator.tools = [analyst(agent_id) for agent_id in ANALYSTS]
 
 
 class ReplyModel(WorkflowModel):
@@ -71,12 +71,13 @@ class EvidenceOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         runtime = new_runtime(Path(temporary.name))
         self.model = ReplyModel(*replies)
         with (
+            patch.object(EvidenceOrchestrator, "_init_tools", fake_analysts),
             patch(
-                "agents.structured_harness.orchestrator.analyst_tools", fake_analysts
+                "agents.evidence_orchestrator.agent.OpenAIModel",
+                return_value=self.model,
             ),
-            patch("runtime.decision.structured.OpenAIModel", return_value=self.model),
         ):
-            return await EvidenceOrchestrator(runtime=runtime).gather()
+            return await EvidenceOrchestrator(runtime=runtime).gather("go")
 
     async def test_evidence_needs_the_four_reports_and_no_verdict(self):
         typed = dict.fromkeys(SOURCES, SIGNAL)

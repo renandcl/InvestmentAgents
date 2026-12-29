@@ -55,7 +55,7 @@ async def run_analysis(
         ROOT_AGENTS[configuration],
         "Execute the investment analyses.",
         (
-            "social_analyst_report"
+            "evidence_orchestrator_report"
             if configuration == Configuration.A2
             else "investment_manager_report"
         ),

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from strands.agent import AgentResult
 from strands.telemetry.metrics import EventLoopMetrics
 
-from agents.structured_harness.orchestrator import EvidenceOrchestrator
+from agents.evidence_orchestrator.agent import EvidenceOrchestrator
 from runtime.decision.policy import PolicyEngine
 from runtime.decision.provider import decide
 from runtime.decision.risk import risk_metrics
@@ -26,7 +26,7 @@ class StructuredHarness:
 
     async def invoke_async(self, message: str) -> AgentResult:
         runtime = self.runtime
-        evidence = await self.orchestrator.gather()
+        evidence = await self.orchestrator.gather(message)
         copy = FrozenCopy.open(runtime.dataset, runtime.context.path("cache"))
         risk = risk_metrics(copy, collect_misses(runtime.context)["misses"])
         decision = await decide(runtime, evidence, risk)

@@ -370,7 +370,7 @@ class SDKIsolationTests(unittest.IsolatedAsyncioTestCase):
                 )
         self.assertEqual(result.status, "SUCCEEDED")
         state = json.loads(result.state_path.read_text(encoding="utf-8"))
-        a1_agents = set(AGENT_SPECS) - {"single_agent"}
+        a1_agents = set(AGENT_SPECS) - {"single_agent", "evidence_orchestrator"}
         for agent_id in a1_agents:
             for key in AGENT_SPECS[agent_id].output_keys:
                 self.assertIn(key, state)

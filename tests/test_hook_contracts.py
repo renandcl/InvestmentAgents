@@ -64,7 +64,7 @@ class HookContractTests(unittest.TestCase):
 
     def test_every_agent_selects_one_matching_valid_contract(self):
         adapters = list((ROOT / "agents").rglob("hook.py"))
-        self.assertEqual(len(adapters), 15)
+        self.assertEqual(len(adapters), 16)
         selected = set()
         outputs = set()
         for path in adapters:
