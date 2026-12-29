@@ -9,11 +9,13 @@ from enum import StrEnum
 LABEL = re.compile(r"\b(BUY|SELL|HOLD|REJECT(?:ED)?|NO[- ]GO)\b")
 LABEL_LINE = re.compile(rf"\W*{LABEL.pattern}")
 ENUM = re.compile(r"BUY\s*/\s*SELL\s*/\s*HOLD(\s*/\s*REJECT(ED)?)?", re.I)
-HEADING = re.compile(r"(?i)decision|action|recommendation|verdict|result|final\s+call")
+HEADING = re.compile(
+    r"(?i)decision|action|recommendation|verdict|result|^\W*final call:"
+)
 # A line that is only a decision heading; "Price action" and "Earnings results" are not.
 DECISION_HEADING = re.compile(
     r"(?i)[\W\d]*(?:(?:final|overall|trading|trade|execution|investment|transaction"
-    r"|recommended)\s+)*(?:decision|action|recommendation|verdict|final\s+call)\W*"
+    r"|recommended)\s+)*(?:decision|action|recommendation|verdict)\W*"
 )
 TITLE_CASE = r"(?-i:(Buy|Sell|Hold|Reject(?:ed)?|No[- ]Go)\b)"
 TITLE_CASE_LINE = re.compile(rf"\W*{TITLE_CASE}\W*")
@@ -65,9 +67,10 @@ def classify_report(report: str) -> RunOutcome:
     matches = [match for line in lines if (match := TITLE_CASE_DECISION.match(line))]
     matches += [
         match
-        for line, below in zip(lines, lines[1:])
+        for line, below, after in zip(lines, lines[1:], [*lines[2:], ""])
         if DECISION_HEADING.fullmatch(line)
         and (match := TITLE_CASE_LINE.fullmatch(below))
+        and not TITLE_CASE_LINE.fullmatch(after)
     ]
     decisions = {_stated(match.group(1).upper(), "heading") for match in matches}
     if len(decisions) == 1:
