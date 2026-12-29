@@ -19,7 +19,7 @@ study:
 | `A0` | A0 | One agent with the four analysts' tools; no sub-agent or debate | Free text |
 | `A1` | A1 | Chosen by the investment manager (unchanged) | Free text |
 | `A1S` | A1^S | A1's agents in a fixed Python order | Free text |
-| `A2` | A2 | Four analysts called by Python, then evidence, decision, policy | Schema-constrained LLM |
+| `A2` | A2 | An orchestrator agent calls four analysts; then decision, policy | Schema-constrained LLM |
 | `A3` | A3 | A2's committed evidence, replayed | Decision model |
 
 `A1S` is the fixed-order base that the revising configurations start from. Out of
@@ -81,15 +81,15 @@ tags, and the statistics of the analysis.
 
 ### Structured harness (A2)
 
-- DL-009: Python calls the four analysts, without the coordinator. They run at the same
-  time and keep their A1 prompts. A run without all four reports fails and the chain
-  retries the date. One extraction call, counted in usage,
-  turns the four reports into typed `Evidence`: per source a direction, strength,
-  confidence and risk flags. The schema has no action or verdict field
-  and the extraction prompt ignores any transaction proposal in the reports. The
-  reply is a tool call through Strands structured output, at most two model calls: one
-  that fails the schema gets the error and a second one. A second failure fails the run,
-  and the chain retries the date.
+- DL-009: An orchestrator agent has the four analysts as tools and returns typed
+  `Evidence`: per source a direction, strength, confidence and risk flags. The analysts
+  keep their A1 prompts. The schema has no action or verdict field and the prompt ignores
+  any transaction proposal in the reports. The evidence is a tool call through Strands
+  structured output. It is refused until all four reports are committed; after that no
+  analyst runs again, so the evidence always describes the saved reports. A reply that
+  fails the schema gets the error back. The agent has at most six model turns.
+  Without valid evidence the run fails and the chain retries the date. Python runs the
+  next stages in a fixed order.
 - DL-010: Risk metrics are computed without a model from the copy's `prices.json`
   (trailing 20- and 60-day volatility, 5- and 20-day return, 60-day drawdown) and
   the run's logged misses (refused or empty requests; a request served over a shortened
