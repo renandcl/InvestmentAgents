@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import asdict
-from typing import TYPE_CHECKING
+from typing import Any
 from uuid import uuid4
 
 from agents.hooks.contracts import ContractError
@@ -17,25 +17,18 @@ from runtime.core.types import (
 )
 from runtime.store.base import StoreBase, canonical
 
-if TYPE_CHECKING:
-    from agents.hooks.outcome import RunOutcome
-
 
 class ReportsMixin(StoreBase):
-    def commit_outcome(self, outcome: RunOutcome) -> None:
-        """Commit the run's one typed result (spec 009 DL-003)."""
+    def commit_results(self, results: Mapping[str, Mapping[str, Any] | None]) -> None:
+        """Commit the run's typed results together (spec 009 DL-003, DL-012)."""
         operation_id = uuid4().hex
         with self._transaction(write=True) as db:
             self._running(db)
-            self._write(
-                db,
-                "outcome",
-                canonical(asdict(outcome)),
-                "runtime",
-                operation_id,
-                operation_id,
-            )
-            self._event(db, "outcome", asdict(outcome))
+            for key, result in results.items():
+                self._write(
+                    db, key, canonical(result), "runtime", operation_id, operation_id
+                )
+            self._event(db, "results", results)
 
     def patch_reports(
         self,

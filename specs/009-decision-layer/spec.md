@@ -19,7 +19,7 @@ study:
 | `A0` | A0 | One agent with the four analysts' tools; no sub-agent or debate | Free text |
 | `A1` | A1 | Chosen by the investment manager (unchanged) | Free text |
 | `A1S` | A1^S | A1's agents in a fixed Python order | Free text |
-| `A2` | A2 | Four analysts and the coordinator, then evidence, policy | Schema-constrained LLM |
+| `A2` | A2 | Four analysts called by Python, then evidence, decision, policy | Schema-constrained LLM |
 | `A3` | A3 | A2's committed evidence, replayed | Decision model |
 
 `A1S` is the fixed-order base that the revising configurations start from. Out of
@@ -78,7 +78,9 @@ tags, and the statistics of the analysis.
 
 ### Structured harness (A2)
 
-- DL-009: The analysts keep their A1 prompts. One extraction call, counted in usage,
+- DL-009: Python calls the four analysts, without the coordinator. They run at the same
+  time and keep their A1 prompts. A run without all four reports fails and the chain
+  retries the date. One extraction call, counted in usage,
   turns the four reports into typed `Evidence`: per source a direction, strength,
   confidence and risk flags. The schema has no action or verdict field
   and the extraction prompt ignores any transaction proposal in the reports. The
@@ -98,8 +100,8 @@ tags, and the statistics of the analysis.
   to the outcome: `REJECTED` on a volatility limit, on more misses than the cap, or on
   a reply that fails the schema twice; `ABSTAIN` when calibrated confidence is below
   tau_low; otherwise the action. Until a calibration exists the map is the identity and
-  tau_low is 0. The run commits `evidence`, `risk`, `decision` and `outcome` with the
-  hash of the policy parameters.
+  tau_low is 0. The run commits `evidence`, `risk`, `decision` and `outcome`; its limits
+  are in its configuration.
 
 ### Decision models (A3)
 
