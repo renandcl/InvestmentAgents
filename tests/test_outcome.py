@@ -1,11 +1,20 @@
 """Offline acceptance for the shared outcome classifier (spec 009 A4)."""
 
+import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+
+from isolation_helpers import study_options
+from test_run_store import publish
 
 from agents.hooks.outcome import classify_report
+from runtime.core.context import RunConfig
+from runtime.execution.lifecycle import create_run
 
 
-class OutcomeTests(unittest.TestCase):
+class OutcomeTests(unittest.IsolatedAsyncioTestCase):
     def test_reports_map_to_outcomes(self):
         for report, expected in (
             ("", ("FAILURE", "missing")),
@@ -20,6 +29,32 @@ class OutcomeTests(unittest.TestCase):
             with self.subTest(report=report):
                 outcome = classify_report(report)
                 self.assertEqual((outcome.label, outcome.cause), expected)
+
+    async def test_a_refusal_is_a_succeeded_run_with_outcome_failure(self):
+        class Root:
+            def __init__(self, *, runtime):
+                self.runtime = runtime
+
+            async def invoke_async(self, message):
+                publish(self.runtime.store, "investment_manager", "I'm sorry.")
+                return SimpleNamespace(stop_reason="end_turn")
+
+        with TemporaryDirectory() as temporary:
+            config = RunConfig(
+                "AAPL",
+                "2025-08-01",
+                output_root=Path(temporary),
+                memory_mode="OFF",
+                **study_options(),
+            )
+            result = await create_run(config).execute(
+                Root, "go", "investment_manager_report"
+            )
+            state = json.loads(result.state_path.read_text(encoding="utf-8"))
+        self.assertEqual(result.status, "SUCCEEDED")
+        self.assertEqual(
+            json.loads(state["outcome"]), {"label": "FAILURE", "cause": "refusal"}
+        )
 
 
 if __name__ == "__main__":

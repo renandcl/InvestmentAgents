@@ -52,7 +52,8 @@ tags, and the statistics of the analysis.
   shared with spec 010 reflection: a refusal or a report with no single label is
   `FAILURE`, `REJECTED` or `NO-GO` is `REJECTED`. It never returns `ABSTAIN`. It reads
   the label under a decision heading, else the only label in the opening. `A0` uses the
-  same classifier, and `analyze_runs` reads its labels from it.
+  same classifier, and `analyze_runs` reads its labels from it. A standalone agent run
+  has no final report and commits no outcome.
 - DL-005: With memory `OFF`, a chain records the failed date and continues with the
   next date. With `PERSISTENT` memory it still stops, because later seeds depend on it.
 - DL-006: Two label functions coexist under distinct names: the spec 010 reflection

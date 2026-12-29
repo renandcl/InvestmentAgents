@@ -9,6 +9,7 @@ from uuid import uuid4
 from strands.session.file_session_manager import FileSessionManager
 
 from agents.hooks.contracts import ContractError
+from agents.hooks.outcome import classify_report
 from agents.hooks.specs import AGENT_SPECS
 from runtime.core.context import allocate_context
 from runtime.core.errors import (
@@ -168,6 +169,9 @@ class RunRuntime:
             snapshot = self.store.read_snapshot()
             if not snapshot.values.get(required_report_key):
                 raise ContractError("Required root report is absent")
+            if report := snapshot.values.get("investment_manager_report"):
+                self.store.commit_outcome(classify_report(report))
+                snapshot = self.store.read_snapshot()
             artifacts = export_final(self.context, snapshot)
             artifacts.extend(snapshot_artifacts(self, snapshot.sequence))
             stage = "status"
