@@ -10,6 +10,7 @@ dependencies = [
     "strands-agents[ollama,openai,otel]>=1.57.2",
     "mem0ai>=2.2.1",
     "chromadb>=1.5.9",
+    "numpy>=2.5.3",
     "pandas>=3.0.6",
     "pydantic>=2.13.5",
     "botocore[crt]>=1.44.23",
