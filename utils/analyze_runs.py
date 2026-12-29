@@ -45,7 +45,7 @@ def _ms(stamp: str) -> float:
     return datetime.fromisoformat(stamp).timestamp() * 1000
 
 
-def load_runs(output_root: Path) -> list[dict[str, Any]]:
+def load_runs(output_root: Path, tau_low: float = 0.0) -> list[dict[str, Any]]:
     runs = []
     for db in sorted(output_root.glob("*/*/run.sqlite3")):
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
@@ -64,6 +64,11 @@ def load_runs(output_root: Path) -> list[dict[str, Any]]:
         if "outcome" in state and not report:
             typed = json.loads(state["outcome"])
             label = named(RunOutcome(OutcomeLabel(typed["label"]), typed["cause"]))
+            if (
+                typed["cause"] == "authorized"
+                and json.loads(state["decision"])["confidence"] < tau_low
+            ):
+                label = OutcomeLabel.ABSTAIN.value
         else:
             label = decision(report)
         path = db.parent / "misses.json"
@@ -292,9 +297,15 @@ def main() -> None:
         "--mlflow-db", type=Path, default=ROOT / "data/mlflow/mlflow.db"
     )
     parser.add_argument("--cost-bps", type=float, default=10.0)
+    parser.add_argument(
+        "--tau-low",
+        type=float,
+        default=0.0,
+        help="A2 and A3: count a decision whose top probability is lower as ABSTAIN.",
+    )
     parser.add_argument("--export", type=Path)
     args = parser.parse_args()
-    runs = load_runs(ROOT / args.output_root)
+    runs = load_runs(ROOT / args.output_root, args.tau_low)
     attach_usage(runs, ROOT / args.mlflow_db)
     ok = [r for r in runs if r["status"] == "SUCCEEDED"]
     failed = [r for r in runs if r["status"] == "FAILED"]
