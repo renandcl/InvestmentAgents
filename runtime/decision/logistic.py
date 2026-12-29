@@ -18,6 +18,7 @@ from runtime.decision.contracts import (
     RiskMetrics,
     Signals,
 )
+from runtime.decision.labels import LabelRule
 from runtime.decision.provider import decision_from
 
 SIGN = {Direction.POSITIVE: 1, Direction.NEUTRAL: 0, Direction.NEGATIVE: -1}
@@ -45,6 +46,7 @@ class LogisticModel(Contract):
     cutoff: str
     rows: int
     penalty: float
+    labels: LabelRule
     mean: tuple[float, ...]
     scale: tuple[float, ...]
     weights: tuple[tuple[float, ...], ...]
@@ -65,6 +67,7 @@ def fit(
     *,
     cutoff: str,
     penalty: float,
+    labels: LabelRule,
 ) -> LogisticModel:
     """Minimize the L2-penalized log loss; the intercepts are not penalized."""
     raw = np.array(rows)
@@ -83,6 +86,7 @@ def fit(
         cutoff=cutoff,
         rows=len(x),
         penalty=penalty,
+        labels=labels,
         mean=mean.tolist(),
         scale=scale.tolist(),
         weights=weights.tolist(),
