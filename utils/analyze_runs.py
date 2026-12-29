@@ -45,6 +45,16 @@ def _ms(stamp: str) -> float:
     return datetime.fromisoformat(stamp).timestamp() * 1000
 
 
+def followed_tool(state: dict[str, str]) -> bool | None:
+    """Whether an A3T run kept its tool's last action; None when it never asked."""
+    consultations = json.loads(state.get("consultations", "[]"))
+    if not consultations:
+        return None
+    decided = json.loads(state["decision"])
+    action = decided and decided["action"]
+    return action == consultations[-1]["answer"]["action"]
+
+
 def load_runs(output_root: Path, tau_low: float = 0.0) -> list[dict[str, Any]]:
     runs = []
     for db in sorted(output_root.glob("*/*/run.sqlite3")):
@@ -90,6 +100,7 @@ def load_runs(output_root: Path, tau_low: float = 0.0) -> list[dict[str, Any]]:
                 ),
                 "misses": sorted({f"{m['tool']}:{m['reason']}" for m in misses}),
                 "calls": [(kind, json.loads(details)) for kind, details in calls],
+                "followed_tool": followed_tool(state),
             }
         )
     return runs
@@ -334,6 +345,7 @@ def main() -> None:
         "agent_token_share": {
             k: v / sum(agents.values()) for k, v in agents.most_common()
         },
+        "followed_tool": dict(Counter(str(r["followed_tool"]) for r in ok)),
         "misses": dict(Counter(m for r in ok for m in r["misses"])),
         "late_records": leakage(ROOT / "data/datasets" / args.dataset_id),
         "performance": performance(
