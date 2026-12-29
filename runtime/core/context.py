@@ -83,6 +83,15 @@ class Configuration(StrEnum):
     A1 = "A1"
     A2 = "A2"
     A3 = "A3"
+    A3T = "A3T"
+
+    @property
+    def replays(self) -> bool:
+        return self in (Configuration.A3, Configuration.A3T)
+
+    @property
+    def typed(self) -> bool:
+        return self == Configuration.A2 or self.replays
 
 
 def utc_now() -> str:
@@ -246,12 +255,13 @@ class RunConfig:
             ) from None
         if style == MemoryStyle.REFLECT and mode != MemoryMode.PERSISTENT:
             raise InvalidRunConfig("Reflection memory requires PERSISTENT memory")
-        typed = configuration in (Configuration.A2, Configuration.A3)
-        if typed != (self.policy_limits is not None):
-            raise InvalidRunConfig("Only A2 and A3 take policy limits")
+        if configuration.typed != (self.policy_limits is not None):
+            raise InvalidRunConfig("Only A2, A3 and A3T take policy limits")
         replay = (self.source_root is not None, self.decision_model is not None)
-        if replay != (configuration == Configuration.A3,) * 2:
-            raise InvalidRunConfig("Only A3 takes a source root and a decision model")
+        if replay != (configuration.replays,) * 2:
+            raise InvalidRunConfig(
+                "Only A3 and A3T take a source root and a decision model"
+            )
         try:
             root = Path(self.output_root).expanduser().absolute()
         except (TypeError, ValueError):

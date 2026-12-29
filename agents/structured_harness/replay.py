@@ -1,4 +1,4 @@
-"""Configuration A3: a decision model over A2's committed evidence (spec 009 DL-013)."""
+"""Configurations A3 and A3T: a decision model over A2's committed evidence (spec 009 DL-013, DL-022)."""
 
 from __future__ import annotations
 
@@ -12,8 +12,10 @@ from strands.decisions import TypeSafeDecisionModel
 
 from agents.hooks.contracts import ContractError
 from agents.structured_harness.harness import commit_decision
+from runtime.core.context import Configuration
 from runtime.decision.contracts import Evidence, RiskMetrics
 from runtime.decision.decision_model import ask
+from runtime.decision.tool_agent import decide_with_tool
 
 if TYPE_CHECKING:
     from runtime.core.context import RunConfig
@@ -67,5 +69,8 @@ class ReplayHarness:
             }
         )
         model = TypeSafeDecisionModel(model_id=config.decision_model)
-        decision = await ask(runtime, model, evidence, risk)
+        if config.configuration == Configuration.A3T:
+            decision = await decide_with_tool(runtime, model, evidence, risk)
+        else:
+            decision = await ask(runtime, model, evidence, risk)
         return commit_decision(runtime, evidence, risk, decision)

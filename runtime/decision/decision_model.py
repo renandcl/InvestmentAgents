@@ -1,4 +1,4 @@
-"""The ready-made decision model of A3 (spec 009 DL-014, DL-015)."""
+"""The ready-made decision model of A3 and A3T (spec 009 DL-014, DL-015)."""
 
 from __future__ import annotations
 
@@ -20,14 +20,18 @@ QUESTION = (
 
 
 async def ask(
-    runtime: RunRuntime, model: DecisionModel, evidence: Evidence, risk: RiskMetrics
+    runtime: RunRuntime,
+    model: DecisionModel,
+    evidence: Evidence,
+    risk: RiskMetrics,
+    question: str = QUESTION,
 ) -> Decision:
     state = {"signals": evidence.model_dump(), "risk": risk.model_dump()}
     result = await model.ask(
         json.dumps(state),
         {
             "action": {
-                "question": QUESTION,
+                "question": question,
                 "choices": [action.value for action in Action],
                 "uncertainty": False,
             }

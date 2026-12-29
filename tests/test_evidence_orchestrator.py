@@ -54,11 +54,12 @@ class ReplyModel(WorkflowModel):
             yield {"contentBlockStop": {}}
             yield {"messageStop": {"stopReason": "end_turn"}}
             return
-        (typed,) = {spec["name"] for spec in tool_specs} - set(ANALYSTS)
+        names = {spec["name"] for spec in tool_specs}
+        (typed,) = names - {*ANALYSTS, "ask_decision_model"}
         calls = (
             [(agent_id, {"message": "report"}) for agent_id in ANALYSTS]
             if reply is ANALYSTS
-            else [(typed, reply)]
+            else [("ask_decision_model" if "question" in reply else typed, reply)]
         )
         yield {"messageStart": {"role": "assistant"}}
         for name, arguments in calls:
