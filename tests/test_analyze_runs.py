@@ -121,6 +121,7 @@ class AnalyzeRunsTests(unittest.TestCase):
                 state = {
                     "outcome": json.dumps({"label": action, "cause": "authorized"}),
                     "decision": json.dumps({"action": action, "confidence": 0.6}),
+                    "risk": json.dumps({"drawdown_60d": -0.1}),
                     "consultations": json.dumps(consultations),
                 }
                 folder = Path(temporary) / "AAPL" / date
