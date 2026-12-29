@@ -87,7 +87,8 @@ tags, and the statistics of the analysis.
   any transaction proposal in the reports. The evidence is a tool call through Strands
   structured output. It is refused until all four reports are committed; after that no
   analyst runs again, so the evidence always describes the saved reports. A reply that
-  fails the schema gets the error back. The agent has at most six model turns.
+  fails the schema gets the error back. The agent has at most six model turns and
+  must call a tool in each.
   Without valid evidence the run fails and the chain retries the date. Python runs the
   next stages in a fixed order.
 - DL-010: Risk metrics are computed without a model from the copy's `prices.json`

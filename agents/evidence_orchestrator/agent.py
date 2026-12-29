@@ -56,7 +56,8 @@ class EvidenceOrchestrator(Agent):
         self.model = OpenAIModel(
             client_args=settings.client_args,
             model_id=settings.model_id,
-            params=settings.params,
+            # A text reply would make Strands withdraw the analysts' tools.
+            params={**settings.params, "tool_choice": "required"},
         )
 
     def _init_tools(self) -> None:

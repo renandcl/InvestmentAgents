@@ -88,7 +88,9 @@ class ModelConfigurationTests(unittest.TestCase):
                     self.assertEqual(kwargs["client_args"]["max_retries"], 6)
                     self.assertEqual(kwargs["client_args"]["timeout"], 180)
                     self.assertEqual(kwargs["model_id"], expected_model)
-                    self.assertEqual(kwargs["params"], expected_params)
+                    required = {"tool_choice": "required"}
+                    extra = required if "evidence" in name else {}
+                    self.assertEqual(kwargs["params"], expected_params | extra)
 
     def test_blank_environment_values_use_ollama_defaults(self):
         settings = {
