@@ -110,7 +110,7 @@ def attach_usage(runs: list[dict[str, Any]], mlflow_db: Path) -> None:
         run["usage"], run["agent_tokens"] = dict(usage), dict(agents)
         if run["finished"]:
             run["minutes"] = (_ms(run["finished"]) - _ms(run["started"])) / 60000
-    if untracked := [r for r in runs if r["finished"] and not r["calls"]]:
+    if untracked := [r for r in runs if r["status"] == "SUCCEEDED" and not r["calls"]]:
         attach_traces(untracked, mlflow_db)
 
 
