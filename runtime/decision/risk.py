@@ -15,8 +15,8 @@ if TYPE_CHECKING:
 
 TRADING_DAYS = 252
 LONGEST_WINDOW = 60
-# The request was still served after its window was shortened: nothing is missing.
-SERVED_REASONS = frozenset({"before_lookback"})
+# Notes on a request that was still served; its own refusal or empty reply is logged apart.
+SERVED_REASONS = frozenset({"before_lookback", "news_unreachable"})
 
 
 def _volatility(closes: Sequence[float], days: int) -> float:

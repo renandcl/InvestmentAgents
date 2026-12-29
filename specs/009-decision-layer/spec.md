@@ -93,7 +93,7 @@ tags, and the statistics of the analysis.
 - DL-010: Risk metrics are computed without a model from the copy's `prices.json`
   (trailing 20- and 60-day volatility, 5- and 20-day return, 60-day drawdown) and
   the run's logged misses (refused or empty requests; a request served over a shortened
-  window does not count). The volatility limit applies to the 20-day value.
+  or partly captured window does not count). The volatility limit applies to the 20-day value.
 - DL-011: A decision provider maps evidence and risk metrics to a `Decision`: action
   `BUY`, `HOLD` or `SELL`, a probability per action and the provider identity. The `A2`
   provider is the investment manager group's model, whose reply is the same kind of tool

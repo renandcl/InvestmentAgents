@@ -73,7 +73,8 @@ class DecisionTests(unittest.TestCase):
             for i, close in enumerate(closes)
         ]
         copy = SimpleNamespace(records=lambda source: bars[::-1])
-        misses = [{"reason": "no_records"}, {"reason": "before_lookback"}]
+        reasons = ("no_records", "before_lookback", "news_unreachable")
+        misses = [{"reason": reason} for reason in reasons]
         risk = risk_metrics(copy, misses)
         daily = math.log(1.1) * math.sqrt(20 / 19)
         self.assertAlmostEqual(risk.volatility_20d, daily * math.sqrt(252))
