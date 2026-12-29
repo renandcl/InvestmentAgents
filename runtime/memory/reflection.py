@@ -4,13 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import sqlite3
-import time
 from contextlib import closing
 from typing import TYPE_CHECKING
-
-from openai import AsyncOpenAI
 
 from agents.hooks.contracts import ContractError
 from agents.hooks.outcome import OutcomeLabel, classify_report
@@ -23,6 +19,7 @@ from runtime.core.context import (
     contained,
     validate_run_id,
 )
+from runtime.execution.completion import complete
 from runtime.providers.dataset import load_manifest
 from runtime.providers.outcomes import load_outcome
 
@@ -41,42 +38,6 @@ REFLECTING_AGENTS = {
     "single_agent": "INVESTMENT_MANAGER",
 }
 NO_SITUATION = "Not reported separately; the analysis under review holds its evidence."
-THINKING = re.compile(r"<think>.*?</think>", re.DOTALL)
-
-
-async def complete(
-    runtime: RunRuntime, agent_id: str, prompt: str, attempt: int
-) -> str:
-    """Ask the agent's own model once and commit the call's usage."""
-    settings = runtime.config.model_for(REFLECTING_AGENTS[agent_id])
-    started = time.monotonic()
-    usage, error = None, None
-    try:
-        async with AsyncOpenAI(**settings.client_args) as client:
-            response = await client.chat.completions.create(
-                model=settings.model_id,
-                messages=[{"role": "user", "content": prompt}],
-                **settings.params,
-            )
-        usage = response.usage
-    except Exception as caught:
-        error = type(caught).__name__
-        raise
-    finally:
-        details = usage.prompt_tokens_details if usage else None
-        runtime.store.record_usage(
-            agent_id=agent_id,
-            invocation_id=None,
-            attempt=attempt,
-            model_id=settings.model_id,
-            service_tier=settings.service_tier,
-            input_tokens=usage.prompt_tokens if usage else None,
-            output_tokens=usage.completion_tokens if usage else None,
-            cached_tokens=(details.cached_tokens or 0) if details else 0,
-            seconds=time.monotonic() - started,
-            error=error,
-        )
-    return THINKING.sub("", response.choices[0].message.content or "")
 
 
 def source_date(runtime: RunRuntime) -> str | None:
@@ -177,7 +138,9 @@ async def reflect(runtime: RunRuntime) -> None:
         )
         text = None
         for attempt in range(1, REFLECTION_ATTEMPTS + 1):
-            reply = await complete(runtime, agent_id, prompt, attempt)
+            reply = await complete(
+                runtime, agent_id, REFLECTING_AGENTS[agent_id], prompt, attempt
+            )
             try:
                 text = lesson(reply, ticker, date, outcome.excess_return, grade)
                 break

@@ -15,7 +15,7 @@ from isolation_helpers import new_runtime
 from strands import tool
 from test_run_integration import WorkflowModel, simple_agent
 
-from runtime.memory import reflection
+from runtime.execution import completion
 
 
 @tool
@@ -80,14 +80,16 @@ class UsageTests(unittest.IsolatedAsyncioTestCase):
                 prompt_tokens_details=SimpleNamespace(cached_tokens=10),
             ),
         )
-        with patch.object(reflection, "AsyncOpenAI") as client:
+        with patch.object(completion, "AsyncOpenAI") as client:
             session = client.return_value.__aenter__.return_value
             session.chat.completions.create = AsyncMock(
                 side_effect=(TimeoutError(), response)
             )
             with self.assertRaises(TimeoutError):
-                await reflection.complete(self.runtime, "trader", "Reflect", 1)
-            await reflection.complete(self.runtime, "trader", "Reflect", 2)
+                await completion.complete(
+                    self.runtime, "trader", "TRADERS", "Reflect", 1
+                )
+            await completion.complete(self.runtime, "trader", "TRADERS", "Reflect", 2)
         [failed, event] = self.events("usage")
         self.assertEqual(
             [event[k] for k in ("agent_id", "attempt", "input_tokens")]
