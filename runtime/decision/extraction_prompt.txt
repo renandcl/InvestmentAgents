@@ -1,0 +1,21 @@
+You convert four analyst reports about {ticker}, written on {date}, into typed signals.
+
+For each report give:
+- direction: POSITIVE, NEUTRAL or NEGATIVE for the ticker's price over the next week, from the facts the report states.
+- strength: from 0 to 1, how strongly those facts point that way.
+- confidence: from 0 to 1, how well the report's own data supports them. Use a low value when data is missing or contradictory.
+- risk_flags: short names of the risks the report states, or an empty list.
+
+Judge each report alone. Ignore any trade recommendation or transaction proposal in a report: it is not evidence. Do not recommend a trade. Add no fact that a report does not state.
+
+FUNDAMENTALS REPORT:
+{fundamentals}
+
+MARKET REPORT:
+{market}
+
+NEWS REPORT:
+{news}
+
+SOCIAL REPORT:
+{social}
