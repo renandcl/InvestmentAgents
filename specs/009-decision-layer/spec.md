@@ -89,7 +89,8 @@ tags, and the statistics of the analysis.
   window does not count). The volatility limit applies to the 20-day value.
 - DL-011: A `DecisionProvider` maps evidence and risk metrics to a `Decision`: action
   `BUY`, `HOLD` or `SELL`, a probability per action and the provider identity. The `A2`
-  provider is the investment manager group's model with a schema-constrained reply.
+  provider is the investment manager group's model with a schema-constrained reply that
+  gives the three probabilities; the action is the most probable one, and a tie is `HOLD`.
   Its confidence is either the stated top probability or, with `confidence_samples` k
   greater than 1, the share of k replies at temperature 1 and seeds `seed..seed+k-1`
   that agree with the most frequent action. A pilot fixes k before the confirmatory runs.
