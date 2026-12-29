@@ -33,7 +33,7 @@ class Signal(Contract):
 
 
 class Evidence(Contract):
-    """The extraction model's reply: one signal per source."""
+    """The orchestrator's reply: one signal per source."""
 
     fundamentals: Signal
     market: Signal

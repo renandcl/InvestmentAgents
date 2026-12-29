@@ -13,7 +13,7 @@ from test_run_integration import WorkflowModel
 from test_run_store import publish
 
 from agents.hooks.contracts import ContractError
-from runtime.decision.extraction import gather_evidence
+from agents.structured_harness.orchestrator import EvidenceOrchestrator
 
 ANALYSTS = (
     "fundamentals_analyst",
@@ -64,14 +64,19 @@ class ReplyModel(WorkflowModel):
         yield {"messageStop": {"stopReason": "tool_use"}}
 
 
-class ExtractionTests(unittest.IsolatedAsyncioTestCase):
+class EvidenceOrchestratorTests(unittest.IsolatedAsyncioTestCase):
     async def gather(self, *replies):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         runtime = new_runtime(Path(temporary.name))
         self.model = ReplyModel(*replies)
-        with patch("runtime.decision.structured.OpenAIModel", return_value=self.model):
-            return await gather_evidence(runtime, fake_analysts(runtime))
+        with (
+            patch(
+                "agents.structured_harness.orchestrator.analyst_tools", fake_analysts
+            ),
+            patch("runtime.decision.structured.OpenAIModel", return_value=self.model),
+        ):
+            return await EvidenceOrchestrator(runtime=runtime).gather()
 
     async def test_evidence_needs_the_four_reports_and_no_verdict(self):
         typed = dict.fromkeys(SOURCES, SIGNAL)

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from isolation_helpers import study_options, write_dataset
 from test_decision import SIGNAL, SOURCES
-from test_extraction import ANALYSTS, ReplyModel, fake_analysts
+from test_evidence_orchestrator import ANALYSTS, ReplyModel, fake_analysts
 
 from agents.structured_harness.harness import StructuredHarness
 from runtime.core.context import RunConfig
@@ -70,7 +70,9 @@ class StructuredHarnessTests(unittest.IsolatedAsyncioTestCase):
             {"BUY": 0.7, "HOLD": 0.2, "SELL": 0.1},
         )
         with (
-            patch("agents.structured_harness.harness.analyst_tools", fake_analysts),
+            patch(
+                "agents.structured_harness.orchestrator.analyst_tools", fake_analysts
+            ),
             patch(
                 "runtime.decision.structured.OpenAIModel", return_value=model
             ) as client,
