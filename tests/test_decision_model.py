@@ -1,4 +1,4 @@
-"""Offline acceptance for the decision models of A3 (spec 009 A11, A12)."""
+"""Offline acceptance for the decision model of A3 (spec 009 A11, A12)."""
 
 import json
 import unittest
@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 import httpx
 from isolation_helpers import new_runtime
-from strands.decisions import HttpDecisionModel
+from strands.decisions import TypeSafeDecisionModel
 from test_decision import RISK, SIGNAL, SOURCES
 
 from runtime.decision.contracts import Evidence
@@ -31,7 +31,7 @@ class DecisionModelTests(unittest.IsolatedAsyncioTestCase):
             }
             requests.append(request.content.decode())
             body = {
-                "model": "decider",
+                "model": "jev-1.14.0",
                 "answers": {"action": answer},
                 "usage": {"input_tokens": 90, "output_tokens": 1},
             }
@@ -43,14 +43,16 @@ class DecisionModelTests(unittest.IsolatedAsyncioTestCase):
             async with httpx.AsyncClient(
                 transport=httpx.MockTransport(reply)
             ) as client:
-                model = HttpDecisionModel(
-                    endpoint="http://localhost:8000/v1/systemone", http_client=client
+                model = TypeSafeDecisionModel(
+                    api_key="key",  # pragma: allowlist secret
+                    model_id="jev-1.14.0",
+                    http_client=client,
                 )
                 clear, tied = [
                     await ask(runtime, model, evidence, RISK) for _ in shares
                 ]
         self.assertEqual((clear.action, clear.confidence), ("SELL", 0.7))
-        self.assertEqual(clear.provider, "http:decider")
+        self.assertEqual(clear.provider, "typesafe:jev-1.14.0")
         self.assertEqual(tied.action, "HOLD")
         question = json.loads(requests[0])["questions"]["action"]
         self.assertEqual(list(question["criteria"]), ["BUY", "HOLD", "SELL"])

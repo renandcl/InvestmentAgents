@@ -1,11 +1,9 @@
-"""The ready-made decision models of A3 (spec 009 DL-014, DL-015)."""
+"""The ready-made decision model of A3 (spec 009 DL-014, DL-015)."""
 
 from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING
-
-from strands.decisions import HttpDecisionModel, TypeSafeDecisionModel
 
 from runtime.decision.contracts import Action, Probabilities
 from runtime.decision.provider import PROMPT, most_probable
@@ -19,13 +17,6 @@ if TYPE_CHECKING:
 QUESTION = (
     PROMPT.partition("Give the probability")[0] + "Which action is the right one?"
 )
-
-
-def decision_model(name: str) -> DecisionModel:
-    """A System One server's URL, such as Strands Decider's, or a Jev model ID."""
-    if name.startswith("http"):
-        return HttpDecisionModel(endpoint=name, timeout=600)
-    return TypeSafeDecisionModel(model_id=name)
 
 
 async def ask(
