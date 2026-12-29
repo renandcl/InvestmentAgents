@@ -36,12 +36,21 @@ async def decide(
     runtime: RunRuntime, evidence: Evidence, risk: RiskMetrics
 ) -> Decision | None:
     """Take the most probable action, or None when the reply fails its schema twice."""
-    prompt = PROMPT.format(
+    probabilities = await structured(
+        runtime, "decision_provider", Probabilities, decision_prompt(evidence, risk)
+    )
+    return llm_decision(runtime, probabilities)
+
+
+def decision_prompt(evidence: Evidence, risk: RiskMetrics) -> str:
+    return PROMPT.format(
         signals=evidence.model_dump_json(indent=2), risk=risk.model_dump_json(indent=2)
     )
-    probabilities = await structured(
-        runtime, "decision_provider", Probabilities, prompt
-    )
+
+
+def llm_decision(
+    runtime: RunRuntime, probabilities: Probabilities | None
+) -> Decision | None:
     if probabilities is None:
         return None
     return most_probable(

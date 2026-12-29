@@ -28,11 +28,12 @@ class TelemetryTests(unittest.TestCase):
         exporter, provider = InMemorySpanExporter(), TracerProvider()
         provider.add_span_processor(SimpleSpanProcessor(exporter))
         with patch.object(telemetry.trace, "get_tracer", provider.get_tracer):
-            with telemetry.step("run", {"ticker": "AAPL"}):
-                with telemetry.step("policy", {"misses": 0}) as outputs:
+            with telemetry.step("r1", "run", {"ticker": "AAPL"}):
+                with telemetry.step("r1", "policy", {"misses": 0}) as outputs:
                     outputs["label"] = "BUY"
         policy, run = exporter.get_finished_spans()
         self.assertEqual(policy.parent.span_id, run.context.span_id)
+        self.assertEqual(policy.attributes["run.id"], "r1")
         self.assertEqual(
             json.loads(policy.attributes["mlflow.spanInputs"]), {"misses": 0}
         )

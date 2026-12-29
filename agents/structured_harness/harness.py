@@ -32,7 +32,8 @@ def commit_decision(
         "risk": risk.model_dump(),
         "decision": decision and decision.model_dump(),
     }
-    with step("policy", results | {"limits": limits.model_dump()}) as outputs:
+    inputs = results | {"limits": limits.model_dump()}
+    with step(runtime.context.run_id, "policy", inputs) as outputs:
         outcome = PolicyEngine(limits).evaluate(decision, risk)
         outputs |= asdict(outcome)
     runtime.store.commit_results(

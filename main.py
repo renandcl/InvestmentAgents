@@ -44,6 +44,7 @@ ROOT_AGENTS: dict[Configuration, AgentFactory] = {
     Configuration.A1: InvestmentManager,
     Configuration.A2: StructuredHarness,
     Configuration.A3: ReplayHarness,
+    Configuration.A3T: ReplayHarness,
 }
 
 
@@ -53,14 +54,15 @@ async def run_analysis(
     """Return a committed RunResult, or raise an error carrying the run identity."""
     runtime = create_run(RunConfig(ticker, date, **config_options))
     configuration = runtime.config.configuration
-    identity = {"run_id": runtime.context.run_id, "ticker": ticker, "date": date}
-    with step(f"{configuration} {ticker} {date}", identity) as outputs:
+    run_id = runtime.context.run_id
+    identity = {"run_id": run_id, "ticker": ticker, "date": date}
+    with step(run_id, f"{configuration} {ticker} {date}", identity) as outputs:
         result = await runtime.execute(
             ROOT_AGENTS[configuration],
             "Execute the investment analyses.",
             (
                 "evidence_orchestrator_report"
-                if configuration in (Configuration.A2, Configuration.A3)
+                if configuration.typed
                 else "investment_manager_report"
             ),
         )
@@ -174,20 +176,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=Configuration.A1.value,
         help="A0 runs one agent with the analysts' tools; A1 the agent hierarchy;"
         " A2 the analysts, then a typed decision and a policy; A3 a decision model"
-        " over an A2 batch's evidence.",
+        " over an A2 batch's evidence; A3T an agent with that model as a tool.",
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--temperature", type=float, default=0.0)
     parser.add_argument(
-        "--max-volatility", type=float, help="A2 and A3: annualized, over 20 days."
+        "--max-volatility", type=float, help="A2, A3 and A3T: annualized, over 20 days."
     )
-    parser.add_argument("--max-misses", type=int, help="A2 and A3.")
+    parser.add_argument("--max-misses", type=int, help="A2, A3 and A3T.")
     parser.add_argument(
-        "--source-root", type=Path, help="A3 only: the finished A2 output root."
+        "--source-root", type=Path, help="A3 and A3T: the finished A2 output root."
     )
     parser.add_argument(
         "--decision-model",
-        help="A3 only: the Jev model ID, such as jev-1.14.0.",
+        help="A3 and A3T: the Jev model ID, such as jev-1.14.0.",
     )
     parser.add_argument(
         "--ticker",
@@ -201,14 +203,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     ):
         parser.error("--memory-style REFLECT requires --memory-mode PERSISTENT")
     given = (args.max_volatility is not None, args.max_misses is not None)
-    typed = args.configuration in (Configuration.A2, Configuration.A3)
-    if given != (typed,) * 2:
-        parser.error("Only A2 and A3 require --max-volatility and --max-misses")
+    configuration = Configuration(args.configuration)
+    if given != (configuration.typed,) * 2:
+        parser.error("Only A2, A3 and A3T require --max-volatility and --max-misses")
     replay = (args.source_root is not None, args.decision_model is not None)
-    if replay != (args.configuration == Configuration.A3,) * 2:
-        parser.error("Only A3 requires --source-root and --decision-model")
+    if replay != (configuration.replays,) * 2:
+        parser.error("Only A3 and A3T require --source-root and --decision-model")
     limits = None
-    if typed:
+    if configuration.typed:
         limits = PolicyLimits(
             max_volatility=args.max_volatility, max_misses=args.max_misses
         )
