@@ -28,7 +28,7 @@ from runtime.core.context import (
 )
 from runtime.core.errors import RunExecutionError, StateStoreUnavailable
 from runtime.core.logging import configure_logging
-from runtime.core.telemetry import configure_tracing
+from runtime.core.telemetry import configure_tracing, step
 from runtime.decision.contracts import PolicyLimits
 from runtime.execution.lifecycle import create_run
 from runtime.providers.dataset import load_manifest
@@ -54,15 +54,19 @@ async def run_analysis(
     """Return a committed RunResult, or raise an error carrying the run identity."""
     runtime = create_run(RunConfig(ticker, date, **config_options))
     configuration = runtime.config.configuration
-    return await runtime.execute(
-        ROOT_AGENTS[configuration],
-        "Execute the investment analyses.",
-        (
-            "evidence_orchestrator_report"
-            if configuration.typed
-            else "investment_manager_report"
-        ),
-    )
+    identity = {"run_id": runtime.context.run_id, "ticker": ticker, "date": date}
+    with step(f"{configuration} {ticker} {date}", identity) as outputs:
+        result = await runtime.execute(
+            ROOT_AGENTS[configuration],
+            "Execute the investment analyses.",
+            (
+                "evidence_orchestrator_report"
+                if configuration.typed
+                else "investment_manager_report"
+            ),
+        )
+        outputs |= json.loads(runtime.store.read_snapshot().values["outcome"])
+    return result
 
 
 def recorded_runs(folder: Path) -> list[dict[str, Any]]:
