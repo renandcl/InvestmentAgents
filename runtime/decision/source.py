@@ -32,10 +32,15 @@ def committed_runs(root: Path, dataset_hash: str) -> list[CommittedRun]:
     runs = []
     for path in sorted(root.glob("*/*/run.sqlite3")):
         with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
-            identity, config, status = db.execute(
-                "SELECT identity,config,status FROM run"
-            ).fetchone()
+            if not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='state'"
+            ).fetchone():
+                continue  # Interrupted initialization: an uncommitted attempt.
+            run_row = db.execute("SELECT identity,config,status FROM run").fetchone()
             state = dict(db.execute("SELECT key,value FROM state"))
+        if run_row is None:
+            continue
+        identity, config, status = run_row
         settings = json.loads(config)
         if (
             status == "SUCCEEDED"

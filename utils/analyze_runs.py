@@ -73,6 +73,7 @@ def load_runs(output_root: Path) -> list[dict[str, Any]]:
                 "ticker": ident["ticker"],
                 "date": ident["current_date"],
                 "status": status,
+                "configuration": configuration,
                 "started": started,
                 "finished": finished,
                 "error": json.loads(error) if error else None,
@@ -92,7 +93,7 @@ def load_runs(output_root: Path) -> list[dict[str, Any]]:
 def attach_usage(runs: list[dict[str, Any]], mlflow_db: Path) -> None:
     """Total each run's calls from its events, or from MLflow when it has none."""
     for run in runs:
-        usage, agents = Counter(), Counter()
+        usage, agents = Counter(input=0, output=0), Counter()
         for kind, call in run["calls"]:
             if kind == "tool":
                 usage["tools"] += 1
@@ -110,7 +111,11 @@ def attach_usage(runs: list[dict[str, Any]], mlflow_db: Path) -> None:
         run["usage"], run["agent_tokens"] = dict(usage), dict(agents)
         if run["finished"]:
             run["minutes"] = (_ms(run["finished"]) - _ms(run["started"])) / 60000
-    if untracked := [r for r in runs if r["status"] == "SUCCEEDED" and not r["calls"]]:
+    if untracked := [r
+        for r in runs
+        if r["status"] == "SUCCEEDED"
+        and not r["calls"]
+        and r["configuration"] != Configuration.A3  # It calls no model.]:
         attach_traces(untracked, mlflow_db)
 
 

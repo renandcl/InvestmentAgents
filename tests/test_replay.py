@@ -15,7 +15,7 @@ from runtime.core.context import RunConfig
 from runtime.decision.contracts import Action, Evidence
 from runtime.decision.logistic import features, fit
 from runtime.execution.lifecycle import create_run
-from utils.analyze_runs import load_runs
+from utils.analyze_runs import attach_usage, load_runs
 from utils.replay_decisions import replay
 
 
@@ -48,6 +48,9 @@ class ReplayTests(unittest.TestCase):
                 with runtime.store._transaction(write=True) as db:
                     db.execute("UPDATE run SET status='SUCCEEDED'")
                 sources.append(runtime.context.run_id)
+            interrupted = root / "a2" / "aapl" / "interrupted" / "run.sqlite3"
+            interrupted.parent.mkdir()
+            interrupted.touch()
             rows = [features(signals(d), RISK) for d in ("POSITIVE", "NEGATIVE")]
             model = fit(
                 rows,
@@ -62,12 +65,14 @@ class ReplayTests(unittest.TestCase):
                 )
             client.assert_not_called()
             runs = load_runs(root / "a3")
+            attach_usage(runs, root / "no-mlflow.db")
             configs = [
                 json.loads(path.read_text(encoding="utf-8"))["config"]
                 for path in (root / "a3").glob("*/*/manifest.json")
             ]
         self.assertEqual(count, 2)  # The first date precedes the model's cutoff.
         self.assertEqual({run["decision"] for run in runs}, {"BUY"})
+        self.assertEqual([run["usage"]["input"] for run in runs], [0, 0])
         self.assertEqual({c["source"]["run_id"] for c in configs}, set(sources[1:]))
         self.assertEqual({c["source"]["model_sha256"] for c in configs}, {model.sha256})
 
