@@ -110,21 +110,22 @@ tags, and the statistics of the analysis.
   tau_low is 0. The run commits `evidence`, `risk`, `decision` and `outcome`; its limits
   are in its configuration.
 
-### Decision models (A3)
+### Decision model (A3)
 
-No decision model is trained: `A3` asks ready-made ones through Strands decision models.
+No decision model is trained: `A3` asks a ready-made one through Strands decision models.
 
 - DL-013: `A3` replays: it creates one run per committed `A2` run, reads that run's
   `evidence` and `risk`, and calls only the decision model and the policy engine, with
   `A2`'s limits. No analyst runs again. The run commits the same four results as `A2`
-  and the source run ID. Another decision model is another output root.
+  and the source run ID. Another model version is another output root.
 - DL-014: The state is the evidence and risk metrics alone, without ticker or date. The
   one question carries the criteria of `A2`'s decision prompt and the choices `BUY`,
   `HOLD` and `SELL`. The model must choose; the policy alone abstains. The action is
   the most probable one and a tie is `HOLD`, as in `A2`. The model named in the reply
   is the provider, and the call is a `usage` event.
-- DL-015: The primary model is Strands Decider, open weights on a local server. The
-  optional one is TypeSafe's `jev-1.14.0`, whose key comes from `TYPESAFE_API_KEY`.
+- DL-015: The model is TypeSafe's hosted `jev-1.14.0`, whose key comes from
+  `TYPESAFE_API_KEY`. Strands Decider was tried and rejected: it took over 30 seconds
+  per answer on the study's computer.
 
 ### Single-agent control (A0)
 
@@ -177,7 +178,8 @@ No decision model is trained: `A3` asks ready-made ones through Strands decision
   manager lose their tools. Its contrast with `A1` is reported, not assumed zero.
 - Extraction adds one call per run and can itself misread a report; its usage is
   counted and its output is committed for audit.
-- Calibration: the vendors measured it on general tasks, not on stock decisions. The
+- Calibration: the vendor measured it on general tasks, not on stock decisions. The
   study measures it on its own weeks.
-- Both decision models were released inside or after the study window. The state holds
-  no ticker, date or text, which limits what they can recall. Results are exploratory.
+- Jev was released inside or after the study window. The state holds no ticker, date or
+  text, which limits what it can recall. Its weights are closed, so its results cannot be
+  reproduced if the vendor retires the version. Results are exploratory.
