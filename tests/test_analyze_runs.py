@@ -69,7 +69,10 @@ class AnalyzeRunsTests(unittest.TestCase):
             scoring = []
             for ticker, calls in CALLS.items():
                 for date, call, close in zip(DATES, calls, CLOSES):
-                    state = {"investment_manager_report": f"Decision: {call}"}
+                    state = {
+                        "investment_manager_report": f"Decision: {call}",
+                        "outcome": '{"label": "FAILURE", "cause": "unparsed"}',
+                    }
                     write_run(root / ticker / date, ticker, date, "A0", state)
                     scoring.append(
                         {
@@ -92,13 +95,21 @@ class AnalyzeRunsTests(unittest.TestCase):
     def test_an_a2_run_is_read_from_its_committed_outcome(self):
         with TemporaryDirectory() as temporary:
             for date, label in zip(DATES, ("SELL", "REJECTED", "ABSTAIN")):
-                outcome = json.dumps({"label": label, "cause": "authorized"})
+                cause = "authorized" if label == "SELL" else "limit"
+                state = {
+                    "outcome": json.dumps({"label": label, "cause": cause}),
+                    "decision": json.dumps({"confidence": 0.45}),
+                }
                 folder = Path(temporary) / "AAPL" / date
-                write_run(folder, "AAPL", date, "A2", {"outcome": outcome})
+                write_run(folder, "AAPL", date, "A2", state)
             runs = load_runs(Path(temporary))
+            limited = load_runs(Path(temporary), tau_low=0.5)
         self.assertEqual(
             [(run["decision"], run["trader"]) for run in runs],
             [("SELL", None), ("REJECT", None), ("ABSTAIN", None)],
+        )
+        self.assertEqual(
+            [run["decision"] for run in limited], ["ABSTAIN", "REJECT", "ABSTAIN"]
         )
 
     def test_tokens_come_from_the_run_events(self):

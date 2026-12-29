@@ -85,6 +85,8 @@ class StoreBase:
             "seed": config.seed,
             "temperature": config.temperature,
             "policy_limits": config.policy_limits and config.policy_limits.model_dump(),
+            "source_root": config.source_root and str(config.source_root),
+            "decision_model": config.decision_model,
             "execution_mode": config.execution_mode,
             "memory_request_timeout": config.memory_request_timeout,
             "model_ids": {m.group: m.model_id for m in config.models},

@@ -1187,7 +1187,7 @@ requires-dist = [
     { name = "mem0ai", specifier = ">=2.2.1" },
     { name = "pandas", specifier = ">=3.0.6" },
     { name = "pydantic", specifier = ">=2.13.5" },
-    { name = "strands-agents", extras = ["ollama", "openai", "otel"], specifier = ">=1.57.2" },
+    { name = "strands-agents", extras = ["ollama", "openai", "otel"], specifier = ">=1.71.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -2000,6 +2000,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/03/ee/968d70b3c80c6f3bbdb168a3018cf18c78fbeadd330f6f4851fe029f8410/opentelemetry_instrumentation_threading-0.66b0.tar.gz", hash = "sha256:4c1c9adf42b83b6f44ca4bb99799e066ccfb1869c2029bc73d862c40a8ef932e", size = 9033, upload-time = "2026-09-25T12:36:17.626Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/37/24/0667079f02a507952baa6e14df90d3da870650fb029b6e1860a9e2dde3a9/opentelemetry_instrumentation_threading-0.66b0-py3-none-any.whl", hash = "sha256:4aaf38b96b47a04319b8d96bee4f1daa04e0d6c697525595746aeb61618c002d", size = 8491, upload-time = "2026-09-25T12:35:34.555Z" },
+]
+
+[[package]]
+name = "opentelemetry-processor-baggage"
+version = "0.67b1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-sdk" },
+    { name = "wrapt" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bf/52/7fdaffa3a33791f69841340f8e27e6e5596234c71b86e50ada3bdee49a9b/opentelemetry_processor_baggage-0.67b1.tar.gz", hash = "sha256:3cb3bced1e16fbe28b8b43a08f1b0db214813778860d61dcf6f26c48170db200", size = 8859, upload-time = "2026-12-04T21:32:17.748Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/09/02/d92f1e5db6c1a82a46c85ab947fed00719cec7fd68ced58a952138d6510c/opentelemetry_processor_baggage-0.67b1-py3-none-any.whl", hash = "sha256:7a8d458a0f90bd7cef009a83e298c280892c7dea45845147863d754425b51381", size = 9516, upload-time = "2026-12-04T21:31:42.147Z" },
 ]
 
 [[package]]
@@ -3022,7 +3036,7 @@ requires-dist = [
 
 [[package]]
 name = "strands-agents"
-version = "1.57.2"
+version = "1.71.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
@@ -3039,9 +3053,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "watchdog" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/91/87/050fa17fb5d9115e96b7332bea61a4a46ed9eb6c788b9486e807789640e6/strands_agents-1.57.2.tar.gz", hash = "sha256:6df1e6617b81c07d258631ef6dcf5e4388a93b561729d3696cd44113f2c530d7", size = 1726882, upload-time = "2026-10-01T18:55:51.078Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/db/72/5890eae56711c027e5f2f967c66318148017a41990112058a136da4a9c31/strands_agents-1.71.0.tar.gz", hash = "sha256:3790db0a3e2d4eba9ca30210b45463df2945b81e3c8e04ab2ee6dbd36b8637da", size = 2361267, upload-time = "2026-12-23T19:43:19.758Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/df/40/1df02c89427ab165a95cda83149159e09b655846c1d44589cda8ba79ccbd/strands_agents-1.57.2-py3-none-any.whl", hash = "sha256:c0d4726e63cfbb75cbe381c40d76029aaefb7f29555476e8080f626376c9fe00", size = 866480, upload-time = "2026-10-01T18:55:49.154Z" },
+    { url = "https://files.pythonhosted.org/packages/4c/a5/ed43c7e3eb7eaddfaaae42fc049b09bd239ea28aa1db0f18a6a92799ebb7/strands_agents-1.71.0-py3-none-any.whl", hash = "sha256:eea9fa5eb18017c0bc52efdc32fb7aaaec2565964c7ca230ee189b408cfc3c28", size = 1169614, upload-time = "2026-12-23T19:43:18.061Z" },
 ]
 
 [package.optional-dependencies]
@@ -3054,6 +3068,7 @@ openai = [
 ]
 otel = [
     { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-processor-baggage" },
 ]
 
 [[package]]

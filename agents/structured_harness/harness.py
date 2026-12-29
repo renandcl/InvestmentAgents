@@ -16,7 +16,27 @@ from runtime.providers.dataset import FrozenCopy
 from runtime.store.artifacts import collect_misses
 
 if TYPE_CHECKING:
+    from runtime.decision.contracts import Decision, Evidence, RiskMetrics
     from runtime.execution.lifecycle import RunRuntime
+
+
+def commit_decision(
+    runtime: RunRuntime,
+    evidence: Evidence,
+    risk: RiskMetrics,
+    decision: Decision | None,
+) -> AgentResult:
+    outcome = PolicyEngine(runtime.config.policy_limits).evaluate(decision, risk)
+    runtime.store.commit_results(
+        {
+            "evidence": evidence.model_dump(),
+            "risk": risk.model_dump(),
+            "decision": decision and decision.model_dump(),
+            "outcome": asdict(outcome),
+        }
+    )
+    text = {"role": "assistant", "content": [{"text": outcome.label}]}
+    return AgentResult("end_turn", text, EventLoopMetrics(), {})
 
 
 class StructuredHarness:
@@ -30,14 +50,4 @@ class StructuredHarness:
         copy = FrozenCopy.open(runtime.dataset, runtime.context.path("cache"))
         risk = risk_metrics(copy, collect_misses(runtime.context)["misses"])
         decision = await decide(runtime, evidence, risk)
-        outcome = PolicyEngine(runtime.config.policy_limits).evaluate(decision, risk)
-        runtime.store.commit_results(
-            {
-                "evidence": evidence.model_dump(),
-                "risk": risk.model_dump(),
-                "decision": decision and decision.model_dump(),
-                "outcome": asdict(outcome),
-            }
-        )
-        text = {"role": "assistant", "content": [{"text": outcome.label}]}
-        return AgentResult("end_turn", text, EventLoopMetrics(), {})
+        return commit_decision(runtime, evidence, risk, decision)
