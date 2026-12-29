@@ -192,8 +192,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     ):
         parser.error("--memory-style REFLECT requires --memory-mode PERSISTENT")
     settings = None
-    if args.configuration == Configuration.A2:
-        if args.max_volatility is None or args.max_misses is None:
+    limits = (args.max_volatility, args.max_misses)
+    if args.configuration != Configuration.A2:
+        if limits != (None, None):
+            parser.error("Only A2 takes --max-volatility and --max-misses")
+    else:
+        if None in limits:
             parser.error("A2 requires --max-volatility and --max-misses")
         settings = DecisionSettings(
             limits=PolicyLimits(
