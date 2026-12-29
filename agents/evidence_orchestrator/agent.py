@@ -77,6 +77,7 @@ class EvidenceOrchestrator(Agent):
 
     async def gather(self, message: str) -> Evidence:
         result = await self.invoke_async(message, limits={"turns": TURNS})
-        if result.structured_output is None:
+        # Strands also accepts evidence as text, which no tool hook sees.
+        if result.structured_output is None or self.lifecycle_hooks.missing_reports():
             raise ContractError("The orchestrator returned no valid evidence")
         return result.structured_output
