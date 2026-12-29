@@ -58,9 +58,12 @@ class StructuredHarnessTests(unittest.IsolatedAsyncioTestCase):
         return RunConfig("AAPL", "2025-08-01", **options)
 
     def test_an_a2_run_records_its_policy_limits(self):
-        runtime = create_run(self.config(configuration="A2", policy_limits=LIMITS))
-        recorded = runtime.store.inspect()["config"]["policy_limits"]
-        self.assertEqual(recorded, LIMITS.model_dump())
+        runtime = create_run(
+            self.config(configuration="A2", policy_limits=LIMITS, seed=3)
+        )
+        recorded = runtime.store.inspect()["config"]
+        self.assertEqual(recorded["policy_limits"], LIMITS.model_dump())
+        self.assertEqual((recorded["seed"], recorded["temperature"]), (3, 0.0))
         for options in ({"configuration": "A2"}, {"policy_limits": LIMITS}):
             with self.assertRaises(InvalidRunConfig):
                 self.config(**options)
@@ -74,6 +77,7 @@ class StructuredHarnessTests(unittest.IsolatedAsyncioTestCase):
         config = self.config(
             configuration="A2",
             policy_limits=LIMITS,
+            seed=3,
             dataset_root=root,
             dataset_id="study",
             dataset_hash=digest,
@@ -84,7 +88,9 @@ class StructuredHarnessTests(unittest.IsolatedAsyncioTestCase):
         analysts = [partial(Analyst, agent_id) for agent_id in ANALYSTS]
         with (
             patch("agents.structured_harness.harness.ANALYSTS", analysts),
-            patch("runtime.decision.structured.OpenAIModel", return_value=model),
+            patch(
+                "runtime.decision.structured.OpenAIModel", return_value=model
+            ) as client,
         ):
             result = await create_run(config).execute(
                 StructuredHarness, "go", "social_analyst_report"
@@ -103,6 +109,8 @@ class StructuredHarnessTests(unittest.IsolatedAsyncioTestCase):
             (state["outcome"]["label"], state["outcome"]["cause"]),
             ("BUY", "authorized"),
         )
+        seeds = [call.kwargs["params"]["seed"] for call in client.call_args_list]
+        self.assertEqual(seeds, [3, 3])
 
 
 if __name__ == "__main__":

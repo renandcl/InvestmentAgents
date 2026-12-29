@@ -31,10 +31,12 @@ tags, and the statistics of the analysis.
 ### Identity and telemetry
 
 - DL-001: `RunConfig` gains `configuration` (default `A1`), `seed` (default 0) and
-  `temperature` (default 0.0). Every model call sends both. `A2` also
-  requires policy limits, without a default. Provenance records them with each group's
-  model, base URL and service tier. `main.py` binds an output root to them as it does to
-  memory settings, so seeds and configurations never share a root.
+  `temperature` (default 0.0). Every agent, reflection, evidence and decision call sends
+  both; the Mem0 worker's own calls do not. `A2` also requires policy limits, without a
+  default. Provenance records them with each group's model, base URL and service tier.
+  `main.py` binds an output root to them as it does to memory settings, so seeds and
+  configurations never share a root. A root whose runs predate the temperature takes no
+  new run.
 - DL-002: Each model call attempt commits a `usage` event: agent, invocation, attempt,
   model, requested service tier, input tokens (cached ones included), output and cached tokens,
   duration and error class. Tokens are null when a failed call returned none.
@@ -157,8 +159,8 @@ Deferred: no decision model is trained now. DL-013 and DL-014 are not implemente
 - A12: A cached Jev state makes no HTTP call.
 - A13: An offline `A0` run calls one agent whose tools equal the union of the
   analysts' tools and commits both report keys. An `A0` `REFLECT` chain reflects once,
-  as `single_agent`. `A0` is refused on an `A1` root and on a root claimed before
-  `configuration` existed, which still runs `A1`.
+  as `single_agent`. `A0` is refused on an `A1` root, and a root claimed before
+  `configuration` or `temperature` existed takes no new run.
 
 ## Tradeoffs and risks
 
