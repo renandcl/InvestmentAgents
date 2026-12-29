@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Unpack
 from agents.hooks.contracts import ContractError
 from agents.investment_manager.agent import InvestmentManager
 from agents.single_agent.agent import SingleAgent
+from agents.structured_harness.harness import StructuredHarness
 from runtime.core.context import (
     REPO_ROOT,
     SOURCE_POLICY,
@@ -27,6 +28,7 @@ from runtime.core.context import (
 from runtime.core.errors import RunExecutionError, StateStoreUnavailable
 from runtime.core.logging import configure_logging
 from runtime.core.telemetry import configure_tracing
+from runtime.decision.contracts import PolicyLimits
 from runtime.execution.lifecycle import create_run
 from runtime.providers.dataset import load_manifest
 
@@ -39,6 +41,7 @@ TICKER_MARKER = "ticker_key.json"
 ROOT_AGENTS: dict[Configuration, AgentFactory] = {
     Configuration.A0: SingleAgent,
     Configuration.A1: InvestmentManager,
+    Configuration.A2: StructuredHarness,
 }
 
 
@@ -47,10 +50,15 @@ async def run_analysis(
 ) -> RunResult:
     """Return a committed RunResult, or raise an error carrying the run identity."""
     runtime = create_run(RunConfig(ticker, date, **config_options))
+    configuration = runtime.config.configuration
     return await runtime.execute(
-        ROOT_AGENTS[runtime.config.configuration],
+        ROOT_AGENTS[configuration],
         "Execute the investment analyses.",
-        "investment_manager_report",
+        (
+            "evidence_orchestrator_report"
+            if configuration == Configuration.A2
+            else "investment_manager_report"
+        ),
     )
 
 
@@ -79,6 +87,9 @@ def recorded_runs(folder: Path) -> list[dict[str, Any]]:
                     json.loads(config).get("memory_mode"),
                     json.loads(config).get("memory_style", MemoryStyle.EXTRACT.value),
                     json.loads(config).get("configuration", Configuration.A1.value),
+                    json.loads(config).get("seed"),
+                    json.loads(config).get("temperature"),
+                    json.loads(config).get("policy_limits"),
                 ),
             }
         )
@@ -119,11 +130,8 @@ def run_chain(
     return True
 
 
-def claim_root(output_root: Path, dataset: tuple[str, ...]) -> bool:
-    """Atomically bind an output root to one batch's settings; True if they match.
-
-    A root claimed before configurations existed holds five settings and is A1.
-    """
+def claim_root(output_root: Path, dataset: tuple[Any, ...]) -> bool:
+    """Atomically bind an output root to one batch's settings; True if they match."""
     with closing(sqlite3.connect(output_root / "batch.sqlite3", timeout=30)) as db, db:
         db.execute(
             "CREATE TABLE IF NOT EXISTS batch"
@@ -131,10 +139,7 @@ def claim_root(output_root: Path, dataset: tuple[str, ...]) -> bool:
         )
         db.execute("INSERT OR IGNORE INTO batch VALUES (1, ?)", [json.dumps(dataset)])
         (settings,) = db.execute("SELECT settings FROM batch").fetchone()
-    claimed = json.loads(settings)
-    if len(claimed) == 5:
-        claimed.append(Configuration.A1.value)
-    return tuple(claimed) == dataset
+    return tuple(json.loads(settings)) == dataset
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -157,10 +162,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--configuration",
-        choices=[configuration.value for configuration in Configuration],
+        choices=[configuration.value for configuration in ROOT_AGENTS],
         default=Configuration.A1.value,
-        help="A0 runs one agent with the analysts' tools; A1 the agent hierarchy.",
+        help="A0 runs one agent with the analysts' tools; A1 the agent hierarchy;"
+        " A2 the analysts, then a typed decision and a policy.",
     )
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--temperature", type=float, default=0.0)
+    parser.add_argument(
+        "--max-volatility", type=float, help="A2 only: annualized, over 20 days."
+    )
+    parser.add_argument("--max-misses", type=int, help="A2 only.")
     parser.add_argument(
         "--ticker",
         action="append",
@@ -172,6 +184,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         and args.memory_mode != MemoryMode.PERSISTENT
     ):
         parser.error("--memory-style REFLECT requires --memory-mode PERSISTENT")
+    given = (args.max_volatility is not None, args.max_misses is not None)
+    if given != (args.configuration == Configuration.A2,) * 2:
+        parser.error("A2, and only A2, requires --max-volatility and --max-misses")
+    limits = None
+    if args.configuration == Configuration.A2:
+        limits = PolicyLimits(
+            max_volatility=args.max_volatility, max_misses=args.max_misses
+        )
     configure_logging()
     configure_tracing()
     dataset_root = args.dataset_root.absolute()
@@ -197,6 +217,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.memory_mode,
         args.memory_style,
         args.configuration,
+        args.seed,
+        args.temperature,
+        limits and limits.model_dump(),
     )
     folders = (
         [output_root, *(p for p in output_root.iterdir() if p.is_dir())]
@@ -206,7 +229,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if any(run["dataset"] != dataset for f in folders for run in recorded_runs(f)):
         print(
             f"Output root {output_root} holds runs of another dataset, source policy,"
-            " memory mode, memory style or configuration"
+            " memory mode, memory style, configuration, seed, temperature or"
+            " policy limits"
         )
         return 1
     output_root.mkdir(parents=True, exist_ok=True)
@@ -220,6 +244,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "memory_mode": MemoryMode(args.memory_mode),
         "memory_style": MemoryStyle(args.memory_style),
         "configuration": Configuration(args.configuration),
+        "seed": args.seed,
+        "temperature": args.temperature,
+        "policy_limits": limits,
     }
     dates = [item["date"] for item in manifest["dates"]]
     incomplete = []

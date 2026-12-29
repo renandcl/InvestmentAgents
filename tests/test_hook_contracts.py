@@ -57,13 +57,14 @@ class HookContractTests(unittest.TestCase):
     def finish(self, agent, registry, text="Buy ten shares", stop_reason="end_turn"):
         result = SimpleNamespace(
             stop_reason=stop_reason,
+            structured_output=None,
             message={"role": "assistant", "content": [{"text": text}]},
         )
         registry.invoke_callbacks(AfterInvocationEvent(agent=agent, result=result))
 
     def test_every_agent_selects_one_matching_valid_contract(self):
         adapters = list((ROOT / "agents").rglob("hook.py"))
-        self.assertEqual(len(adapters), 15)
+        self.assertEqual(len(adapters), 16)
         selected = set()
         outputs = set()
         for path in adapters:
@@ -250,7 +251,10 @@ class HookContractTests(unittest.TestCase):
             ],
         }
         event = AfterInvocationEvent(
-            agent=agent, result=SimpleNamespace(stop_reason="end_turn", message=message)
+            agent=agent,
+            result=SimpleNamespace(
+                stop_reason="end_turn", structured_output=None, message=message
+            ),
         )
         with patch(
             "agents.hooks.lifecycle.extract_report", wraps=extract_report

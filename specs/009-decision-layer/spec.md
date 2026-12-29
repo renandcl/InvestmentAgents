@@ -19,7 +19,7 @@ study:
 | `A0` | A0 | One agent with the four analysts' tools; no sub-agent or debate | Free text |
 | `A1` | A1 | Chosen by the investment manager (unchanged) | Free text |
 | `A1S` | A1^S | A1's agents in a fixed Python order | Free text |
-| `A2` | A2 | Four analysts and the coordinator, then evidence, policy | Schema-constrained LLM |
+| `A2` | A2 | An orchestrator agent calls four analysts; then decision, policy | Schema-constrained LLM |
 | `A3` | A3 | A2's committed evidence, replayed | Decision model |
 
 `A1S` is the fixed-order base that the revising configurations start from. Out of
@@ -31,13 +31,16 @@ tags, and the statistics of the analysis.
 ### Identity and telemetry
 
 - DL-001: `RunConfig` gains `configuration` (default `A1`), `seed` (default 0) and
-  `temperature` (default 0.0). Every model call sends both. Provenance records them with
-  each group's model, base URL and service tier. `main.py` binds an output root to them
-  as it does to memory settings, so seeds and configurations never share a root.
+  `temperature` (default 0.0). Every agent, reflection, evidence and decision call sends
+  both; the Mem0 worker's own calls do not. `A2` also requires policy limits, without a
+  default. Provenance records them with each group's model, base URL and service tier.
+  `main.py` binds an output root to them as it does to memory settings, so seeds and
+  configurations never share a root. A root whose runs predate the temperature takes no
+  new run.
 - DL-002: Each model call attempt commits a `usage` event: agent, invocation, attempt,
   model, requested service tier, input tokens (cached ones included), output and cached tokens,
   duration and error class. Tokens are null when a failed call returned none.
-  Reflection and evidence calls are included, with no invocation. Each tool call commits
+  Reflection calls are included, with no invocation. Each tool call commits
   a `tool` event: agent, invocation, tool, duration and whether it failed. Spans carry
   the run ID as `run.id`. A run's agent cost is computed from these events alone; the
   Mem0 worker's own extraction and embedding calls are not covered.
@@ -51,8 +54,9 @@ tags, and the statistics of the analysis.
 - DL-004: `A1` and `A1S` take the outcome from one classifier of the final report,
   shared with spec 010 reflection: a refusal or a report with no single label is
   `FAILURE`, `REJECTED` or `NO-GO` is `REJECTED`. It never returns `ABSTAIN`. It reads
-  the label under a decision heading, else the only label in the opening. `A0` uses the
-  same classifier, and `analyze_runs` reads its labels from it. A standalone agent run
+  the uppercase label under a decision heading, else a title-case one directly after a
+  line-opening decision word and colon (`Recommendation: Hold`), unless it opens a menu or
+  such lines disagree, else the only uppercase label in the opening. `A0` uses the same classifier, and `analyze_runs` reads its labels from it. A standalone agent run
   has no final report and commits no outcome.
 - DL-005: With memory `OFF`, a chain records the failed date and continues with the
   next date. With `PERSISTENT` memory it still stops, because later seeds depend on it.
@@ -77,28 +81,34 @@ tags, and the statistics of the analysis.
 
 ### Structured harness (A2)
 
-- DL-009: The analysts keep their A1 prompts. One extraction call, counted in usage,
-  turns the four reports into typed `Evidence`: per source a direction, strength,
-  confidence, risk flags and the report hash. The schema has no action or verdict field
-  and the extraction prompt ignores any transaction proposal in the reports.
+- DL-009: An orchestrator agent has the four analysts as tools and returns typed
+  `Evidence`: per source a direction, strength, confidence and risk flags. The analysts
+  keep their A1 prompts. The schema has no action or verdict field and the prompt ignores
+  any transaction proposal in the reports. The evidence is a tool call through Strands
+  structured output. It is refused until all four reports are committed; after that no
+  analyst runs again, so the evidence always describes the saved reports. A reply that
+  fails the schema gets the error back. The agent has at most six model turns.
+  Without valid evidence the run fails and the chain retries the date. Python runs the
+  next stages in a fixed order.
 - DL-010: Risk metrics are computed without a model from the copy's `prices.json`
   (trailing 20- and 60-day volatility, 5- and 20-day return, 60-day drawdown) and
   the run's logged misses (refused or empty requests; a request served over a shortened
   window does not count). The volatility limit applies to the 20-day value.
-- DL-011: A `DecisionProvider` maps evidence and risk metrics to a `Decision`: action
+- DL-011: A decision provider maps evidence and risk metrics to a `Decision`: action
   `BUY`, `HOLD` or `SELL`, a probability per action and the provider identity. The `A2`
-  provider is the investment manager group's model with a schema-constrained reply.
-  Its confidence is either the stated top probability or, with `confidence_samples` k
-  greater than 1, the share of k replies at temperature 1 and seeds `seed..seed+k-1`
-  that agree with the most frequent action. A pilot fixes k before the confirmatory runs.
+  provider is the investment manager group's model, whose reply is the same kind of tool
+  call and gives the three probabilities; the action is the most probable one, and a tie
+  is `HOLD`. Its confidence is the stated top probability.
 - DL-012: A pure `PolicyEngine` maps decision, risk metrics, calibration map and limits
   to the outcome: `REJECTED` on a volatility limit, on more misses than the cap, or on
   a reply that fails the schema twice; `ABSTAIN` when calibrated confidence is below
   tau_low; otherwise the action. Until a calibration exists the map is the identity and
-  tau_low is 0. The run commits `evidence`, `risk`, `decision` and `outcome` with the
-  hash of the policy parameters.
+  tau_low is 0. The run commits `evidence`, `risk`, `decision` and `outcome`; its limits
+  are in its configuration.
 
 ### Decision models (A3)
+
+Deferred: no decision model is trained now. DL-013 and DL-014 are not implemented.
 
 - DL-013: `A3` replays: it creates one run per committed `A2` run, reads that run's
   `evidence` and `risk`, records their hash and source run ID in provenance, and calls
@@ -150,14 +160,14 @@ tags, and the statistics of the analysis.
 - A12: A cached Jev state makes no HTTP call.
 - A13: An offline `A0` run calls one agent whose tools equal the union of the
   analysts' tools and commits both report keys. An `A0` `REFLECT` chain reflects once,
-  as `single_agent`. `A0` is refused on an `A1` root and on a root claimed before
-  `configuration` existed, which still runs `A1`.
+  as `single_agent`. `A0` is refused on an `A1` root, and a root claimed before
+  `configuration` or `temperature` existed takes no new run.
 
 ## Tradeoffs and risks
 
 - Confidence: gpt-oss reasons before answering, so the answer token's probability is
   about 1.0 and logprobs cannot serve as confidence (probe of 2026-12-14). Stated
-  probabilities are cheap but unproven; agreement across k seeds costs k decision calls.
+  probabilities are cheap but unproven.
 - Determinism: on Bedrock, temperature 0 repeated the same answer on one tier, but a
   different tier or the `logprobs` flag changed it. Each comparison pins one tier.
 - `A1S` differs from `A1` in more than order: the coordinator and the investment

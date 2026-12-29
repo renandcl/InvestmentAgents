@@ -24,7 +24,8 @@ implicit in hook code and prose. It is difficult to review or validate a change.
    Declare this limitation explicitly; participant-aware rounds and deterministic
    top-level orchestration are deferred. Preserve existing financial prompts.
 5. Finalize only a successful, nonempty assistant result belonging to this
-   invocation. Extract all text blocks and remove think blocks once. Persist
+   invocation. Extract all text blocks and remove think blocks once; a typed
+   result (Strands structured output) is reported as its JSON. Persist
    declared output keys together, then store the same report in memory. Failed,
    cancelled, interrupted or incomplete invocations cannot store a report/memory.
 6. Retain all per-agent hook.py entry points and migrate both in-process and A2A

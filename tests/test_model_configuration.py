@@ -97,7 +97,11 @@ class ModelConfigurationTests(unittest.TestCase):
             for suffix in ("BASE_URL", "API_KEY", "MODEL_ID", "SERVICE_TIER")
         }
         self.check_configuration(
-            settings, "http://localhost:11434/v1", "ollama", "qwen3:8b", {}
+            settings,
+            "http://localhost:11434/v1",
+            "ollama",
+            "qwen3:8b",
+            {"seed": 0, "temperature": 0.0},
         )
 
     def test_explicit_environment_values_are_preserved(self):
@@ -117,7 +121,7 @@ class ModelConfigurationTests(unittest.TestCase):
             values["BASE_URL"],
             values["API_KEY"],
             values["MODEL_ID"],
-            {"service_tier": "flex"},
+            {"seed": 0, "temperature": 0.0, "service_tier": "flex"},
         )
 
 

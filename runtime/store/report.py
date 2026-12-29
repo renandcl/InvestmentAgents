@@ -17,6 +17,7 @@ REPORT_AGENT_ORDER = (
     "news_analyst",
     "social_media_analyst",
     "analyst_coordinator",
+    "evidence_orchestrator",
     "bull_researcher",
     "bear_researcher",
     "research_manager",
@@ -45,4 +46,7 @@ def render_report(values: Mapping[str, Any]) -> str:
         if key in values and key not in shown:
             parts.append(f"## {key.replace('_', ' ').title()}\n\n{values[key]}")
             shown.update(spec.output_keys)
+    if "decision" in values:  # A typed decision, which no agent report states.
+        parts.append(f"## Decision\n\n{values['decision']}")
+        parts.append(f"## Policy Outcome\n\n{values['outcome']}")
     return "\n\n".join(parts) + "\n"

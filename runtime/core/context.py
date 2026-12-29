@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from enum import StrEnum
 from pathlib import Path
@@ -18,6 +18,7 @@ from runtime.core.errors import (
     UnsafeRunPath,
     UnsupportedExecutionMode,
 )
+from runtime.decision.contracts import PolicyLimits
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODEL_GROUPS = (
@@ -76,10 +77,11 @@ class MemoryStyle(StrEnum):
 
 
 class Configuration(StrEnum):
-    """The harness a run executes (spec 009): one agent or the A1 hierarchy."""
+    """The harness a run executes (spec 009): one agent, A1 or A2."""
 
     A0 = "A0"
     A1 = "A1"
+    A2 = "A2"
 
 
 def utc_now() -> str:
@@ -130,11 +132,16 @@ class ModelSettings:
     api_key: str = field(repr=False)
     model_id: str
     service_tier: str = ""
+    seed: int = 0
+    temperature: float = 0.0
 
     @property
-    def params(self) -> dict[str, str]:
-        """Extra chat-completion parameters; empty unless a service tier is set."""
-        return {"service_tier": self.service_tier} if self.service_tier else {}
+    def params(self) -> dict[str, str | int | float]:
+        """Chat-completion parameters that every call of the group sends."""
+        params = {"seed": self.seed, "temperature": self.temperature}
+        return params | (
+            {"service_tier": self.service_tier} if self.service_tier else {}
+        )
 
     @property
     def client_args(self) -> dict[str, str | int]:
@@ -163,6 +170,9 @@ class RunConfigOptions(TypedDict, total=False):
     dataset_hash: str
     dataset_root: Path
     configuration: Configuration
+    seed: int
+    temperature: float
+    policy_limits: PolicyLimits | None
 
 
 def resolve_models(
@@ -199,6 +209,9 @@ class RunConfig:
     dataset_hash: str = ""
     dataset_root: Path = REPO_ROOT / "data" / "datasets"
     configuration: Configuration = Configuration.A1
+    seed: int = 0
+    temperature: float = 0.0
+    policy_limits: PolicyLimits | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -228,6 +241,8 @@ class RunConfig:
             ) from None
         if style == MemoryStyle.REFLECT and mode != MemoryMode.PERSISTENT:
             raise InvalidRunConfig("Reflection memory requires PERSISTENT memory")
+        if (configuration == Configuration.A2) != (self.policy_limits is not None):
+            raise InvalidRunConfig("A2, and only A2, requires policy limits")
         try:
             root = Path(self.output_root).expanduser().absolute()
         except (TypeError, ValueError):
@@ -278,7 +293,8 @@ class RunConfig:
         object.__setattr__(self, "dataset_root", dataset_root)
 
     def model_for(self, group: str) -> ModelSettings:
-        return next(model for model in self.models if model.group == group)
+        model = next(model for model in self.models if model.group == group)
+        return replace(model, seed=self.seed, temperature=self.temperature)
 
 
 @dataclass(frozen=True)

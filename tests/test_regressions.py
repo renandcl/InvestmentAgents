@@ -84,7 +84,9 @@ class HookTests(unittest.TestCase):
             {"role": "assistant", "content": [{"text": "Buy ten shares"}]}
         ]
         event.result = SimpleNamespace(
-            stop_reason="end_turn", message=event.agent.messages[-1]
+            stop_reason="end_turn",
+            structured_output=None,
+            message=event.agent.messages[-1],
         )
         complete_manager_fixture(hook, event.agent)
         hook.save_shared_document(event)

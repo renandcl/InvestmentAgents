@@ -24,7 +24,7 @@ from agents.hooks.services import (
 )
 from runtime.core.context import MemoryStyle
 from runtime.core.errors import RunContextMismatch
-from runtime.execution.agent import require_runtime
+from runtime.execution.agent import COMPLETE, require_runtime
 
 if TYPE_CHECKING:
     from runtime.core.types import MemoryService, StateSnapshot
@@ -199,7 +199,10 @@ class AgentLifecycleHooks(HookProvider):
         # AfterInvocation fires on errors too. Never infer success from history.
         invocation = self._invocation(event)
         result = event.result
-        if result is None or result.stop_reason not in ("end_turn", "stop_sequence"):
+        if result is None:
+            return
+        typed = result.structured_output
+        if typed is None and result.stop_reason not in COMPLETE:
             return
         if event.agent.state.get("hook_finalized"):
             return
@@ -212,7 +215,11 @@ class AgentLifecycleHooks(HookProvider):
             raise ContractError(
                 f"{self.spec.agent_id}: cannot synthesize an incomplete debate"
             )
-        report = extract_report(result.message, self.spec.agent_id)
+        report = (
+            typed.model_dump_json()
+            if typed
+            else extract_report(result.message, self.spec.agent_id)
+        )
         changes = dict.fromkeys(self.spec.output_keys, report)
         receipt = self.store.patch_reports(
             agent_id=self.spec.agent_id,

@@ -77,13 +77,14 @@ class ReviewUnitTests(unittest.TestCase):
             style="EXTRACT",
             tickers=(),
             configuration="A1",
+            decision=(),
         ):
             arguments = ["--dataset-id", dataset_id, "--dataset-hash", dataset_hash]
             arguments += [f"--ticker={ticker}" for ticker in tickers]
             arguments += ["--dataset-root", str(datasets)]
             arguments += ["--output-root", str(self.root / output)]
             arguments += ["--memory-mode", memory, "--memory-style", style]
-            arguments += ["--configuration", configuration]
+            arguments += ["--configuration", configuration, *decision]
             with (
                 patch.object(main, "run_analysis", side_effect=analyze),
                 patch("sys.stdout", new_callable=io.StringIO) as output,
@@ -107,7 +108,7 @@ class ReviewUnitTests(unittest.TestCase):
                     "UPDATE run SET config="
                     "json_remove(config,'$.memory_style','$.configuration')"
                 )
-        interrupted = next((self.root / "study-runs").iterdir()) / uuid4().hex
+        interrupted = next((self.root / "study-runs").glob("*/")) / uuid4().hex
         interrupted.mkdir()
         (interrupted / "run.sqlite3").touch()
         self.assertEqual(batch("study", digest)[0], 0)
@@ -145,12 +146,16 @@ class ReviewUnitTests(unittest.TestCase):
         main.claim_root(self.root / "claimed", claimed)
         self.assertEqual(batch("study", digest, "claimed", tickers=["MSFT"])[0], 1)
         self.assertEqual(calls, [("MSFT", day) for day in dates])
-        # Such a root is A1: it refuses A0 and still runs A1.
+        # Its runs sent no temperature, so no new run may join them.
         (self.root / "old").mkdir()
         main.claim_root(self.root / "old", claimed[:4] + ("EXTRACT",))
-        self.assertEqual(batch("study", digest, "old", configuration="A0")[0], 1)
+        self.assertEqual(batch("study", digest, "old")[0], 1)
         self.assertEqual(calls, [("MSFT", day) for day in dates])
-        self.assertEqual(batch("study", digest, "old", tickers=["MSFT"])[0], 0)
+        # Two A2 batches that differ only in seed never share a root (spec 009 A2).
+        for seed, status in (("1", 0), ("1", 0), ("2", 1)):
+            options = ("--max-volatility=0.6", "--max-misses=3", f"--seed={seed}")
+            result = batch("study", digest, "a2", configuration="A2", decision=options)
+            self.assertEqual(result[0], status)
 
     def test_report_follows_workflow_with_final_decision_last(self):
         values = self.runtime.store.read_snapshot().values

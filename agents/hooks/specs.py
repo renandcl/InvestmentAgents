@@ -81,6 +81,13 @@ AGENT_SPECS = {
         prompt_bindings=IDENTITY_BINDINGS,
         output_keys=("investment_manager_report",),
     ),
+    "evidence_orchestrator": AgentSpec(
+        agent_id="evidence_orchestrator",
+        prompt_path=AGENTS_ROOT / "evidence_orchestrator/prompt.txt",
+        inputs=IDENTITY,
+        prompt_bindings=IDENTITY_BINDINGS,
+        output_keys=("evidence_orchestrator_report",),
+    ),
     # Configuration A0's only agent; its alias feeds the readers of the final decision.
     "single_agent": AgentSpec(
         agent_id="single_agent",
