@@ -35,7 +35,8 @@ async def ask(
             "uncertainty": False,
         }
     }
-    with step("decision_model", {"state": state, "questions": questions}) as outputs:
+    inputs = {"state": state, "questions": questions}
+    with step(runtime.context.run_id, "decision_model", inputs) as outputs:
         result = await model.ask(json.dumps(state), questions)
         metadata = result.metadata
         outputs |= {"model": metadata.model_id} | metadata.probabilities["action"]

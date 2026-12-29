@@ -54,8 +54,9 @@ async def run_analysis(
     """Return a committed RunResult, or raise an error carrying the run identity."""
     runtime = create_run(RunConfig(ticker, date, **config_options))
     configuration = runtime.config.configuration
-    identity = {"run_id": runtime.context.run_id, "ticker": ticker, "date": date}
-    with step(f"{configuration} {ticker} {date}", identity) as outputs:
+    run_id = runtime.context.run_id
+    identity = {"run_id": run_id, "ticker": ticker, "date": date}
+    with step(run_id, f"{configuration} {ticker} {date}", identity) as outputs:
         result = await runtime.execute(
             ROOT_AGENTS[configuration],
             "Execute the investment analyses.",

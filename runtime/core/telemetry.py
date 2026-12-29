@@ -19,10 +19,11 @@ def configure_tracing() -> None:
 
 
 @contextmanager
-def step(name: str, inputs: dict[str, Any]) -> Iterator[dict[str, Any]]:
+def step(run_id: str, name: str, inputs: dict[str, Any]) -> Iterator[dict[str, Any]]:
     """Trace one step of a run; what the caller puts in the yielded dict is its output."""
     outputs: dict[str, Any] = {}
     with trace.get_tracer("investment-agents").start_as_current_span(name) as span:
+        span.set_attribute("run.id", run_id)
         span.set_attribute("mlflow.spanInputs", json.dumps(inputs))
         yield outputs
         span.set_attribute("mlflow.spanOutputs", json.dumps(outputs))
