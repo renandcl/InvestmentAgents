@@ -101,7 +101,7 @@ def followed_tool(state: dict[str, str]) -> bool | None:
     consultations = json.loads(state.get("consultations", "[]"))
     if not consultations:
         return None
-    decided = json.loads(state["decision"])
+    decided = json.loads(state.get("decision", "null"))
     action = decided and decided["action"]
     return action == consultations[-1]["answer"]["action"]
 
