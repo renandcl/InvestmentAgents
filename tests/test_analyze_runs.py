@@ -99,17 +99,22 @@ class AnalyzeRunsTests(unittest.TestCase):
                 state = {
                     "outcome": json.dumps({"label": label, "cause": cause}),
                     "decision": json.dumps({"confidence": 0.45}),
+                    "risk": json.dumps({"drawdown_60d": -0.33}),
                 }
                 folder = Path(temporary) / "AAPL" / date
                 write_run(folder, "AAPL", date, "A2", state)
             runs = load_runs(Path(temporary))
             limited = load_runs(Path(temporary), tau_low=0.5)
+            fallen = load_runs(Path(temporary), tau_low=0.5, max_drawdown=0.32)
         self.assertEqual(
             [(run["decision"], run["trader"]) for run in runs],
             [("SELL", None), ("REJECT", None), ("ABSTAIN", None)],
         )
         self.assertEqual(
             [run["decision"] for run in limited], ["ABSTAIN", "REJECT", "ABSTAIN"]
+        )
+        self.assertEqual(
+            [run["decision"] for run in fallen], ["REJECT", "REJECT", "ABSTAIN"]
         )
 
     def test_tokens_come_from_the_run_events(self):
