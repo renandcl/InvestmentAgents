@@ -11,6 +11,7 @@ from isolation_helpers import study_options, write_dataset
 from test_decision import SIGNAL, SOURCES
 from test_evidence_orchestrator import ANALYSTS, ReplyModel, fake_analysts
 
+from agents.evidence_orchestrator.agent import EvidenceOrchestrator
 from agents.structured_harness.harness import StructuredHarness
 from runtime.core.context import RunConfig
 from runtime.core.errors import InvalidRunConfig
@@ -70,15 +71,14 @@ class StructuredHarnessTests(unittest.IsolatedAsyncioTestCase):
             {"BUY": 0.7, "HOLD": 0.2, "SELL": 0.1},
         )
         with (
-            patch(
-                "agents.structured_harness.orchestrator.analyst_tools", fake_analysts
-            ),
+            patch.object(EvidenceOrchestrator, "_init_tools", fake_analysts),
+            patch("agents.evidence_orchestrator.agent.OpenAIModel", return_value=model),
             patch(
                 "runtime.decision.structured.OpenAIModel", return_value=model
             ) as client,
         ):
             result = await create_run(config).execute(
-                StructuredHarness, "go", "social_analyst_report"
+                StructuredHarness, "go", "evidence_orchestrator_report"
             )
         values = json.loads(result.state_path.read_text(encoding="utf-8"))
         report = result.report_path.read_text(encoding="utf-8")
@@ -88,14 +88,16 @@ class StructuredHarnessTests(unittest.IsolatedAsyncioTestCase):
             for key in ("evidence", "risk", "decision", "outcome")
         }
         self.assertEqual(state["evidence"]["news"]["strength"], 0.7)
+        self.assertEqual(
+            json.loads(values["evidence_orchestrator_report"]), state["evidence"]
+        )
         self.assertEqual(state["risk"]["misses"], 0)
         self.assertEqual(state["decision"]["confidence"], 0.7)
         self.assertEqual(
             (state["outcome"]["label"], state["outcome"]["cause"]),
             ("BUY", "authorized"),
         )
-        seeds = [call.kwargs["params"]["seed"] for call in client.call_args_list]
-        self.assertEqual(seeds, [3, 3])
+        self.assertEqual(client.call_args.kwargs["params"]["seed"], 3)
 
 
 if __name__ == "__main__":

@@ -35,6 +35,8 @@ def require_runtime(runtime: RunRuntime) -> RunRuntime:
     return runtime
 
 
+COMPLETE = ("end_turn", "stop_sequence")
+
 type InvocationOwner = tuple[asyncio.AbstractEventLoop, asyncio.Task[Any] | None]
 
 
@@ -214,7 +216,7 @@ class RunAgent(Agent):
                 self.runtime.leave_invocation(task)
 
     def _check_result(self, invocation_id: str, result: Any) -> bool:
-        if result.stop_reason in ("end_turn", "stop_sequence"):
+        if result.structured_output or result.stop_reason in COMPLETE:
             return True
         error = (
             asyncio.CancelledError()

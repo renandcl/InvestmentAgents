@@ -17,6 +17,7 @@ REPORT_AGENT_ORDER = (
     "news_analyst",
     "social_media_analyst",
     "analyst_coordinator",
+    "evidence_orchestrator",
     "bull_researcher",
     "bear_researcher",
     "research_manager",
