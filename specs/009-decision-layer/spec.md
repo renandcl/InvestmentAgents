@@ -37,7 +37,7 @@ tags, and the statistics of the analysis.
 - DL-002: Each model call attempt commits a `usage` event: agent, invocation, attempt,
   model, requested service tier, input tokens (cached ones included), output and cached tokens,
   duration and error class. Tokens are null when a failed call returned none.
-  Reflection and evidence calls are included, with no invocation. Each tool call commits
+  Reflection calls are included, with no invocation. Each tool call commits
   a `tool` event: agent, invocation, tool, duration and whether it failed. Spans carry
   the run ID as `run.id`. A run's agent cost is computed from these events alone; the
   Mem0 worker's own extraction and embedding calls are not covered.
@@ -79,15 +79,19 @@ tags, and the statistics of the analysis.
 
 - DL-009: The analysts keep their A1 prompts. One extraction call, counted in usage,
   turns the four reports into typed `Evidence`: per source a direction, strength,
-  confidence, risk flags and the report hash. The schema has no action or verdict field
-  and the extraction prompt ignores any transaction proposal in the reports.
+  confidence and risk flags. The schema has no action or verdict field
+  and the extraction prompt ignores any transaction proposal in the reports. The
+  reply is a tool call through Strands structured output, at most two model calls: one
+  that fails the schema gets the error and a second one. A second failure fails the run,
+  and the chain retries the date.
 - DL-010: Risk metrics are computed without a model from the copy's `prices.json`
   (trailing 20- and 60-day volatility, 5- and 20-day return, 60-day drawdown) and
   the run's logged misses (refused or empty requests; a request served over a shortened
   window does not count). The volatility limit applies to the 20-day value.
 - DL-011: A `DecisionProvider` maps evidence and risk metrics to a `Decision`: action
   `BUY`, `HOLD` or `SELL`, a probability per action and the provider identity. The `A2`
-  provider is the investment manager group's model with a schema-constrained reply.
+  provider is the investment manager group's model, whose reply is the same kind of tool
+  call.
   Its confidence is either the stated top probability or, with `confidence_samples` k
   greater than 1, the share of k replies at temperature 1 and seeds `seed..seed+k-1`
   that agree with the most frequent action. A pilot fixes k before the confirmatory runs.
@@ -99,6 +103,8 @@ tags, and the statistics of the analysis.
   hash of the policy parameters.
 
 ### Decision models (A3)
+
+Deferred: no decision model is trained now. DL-013 and DL-014 are not implemented.
 
 - DL-013: `A3` replays: it creates one run per committed `A2` run, reads that run's
   `evidence` and `risk`, records their hash and source run ID in provenance, and calls
