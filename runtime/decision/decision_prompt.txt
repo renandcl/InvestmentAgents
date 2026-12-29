@@ -1,0 +1,16 @@
+You decide one weekly position in a stock. The position is entered at the next close and held for one week.
+
+You see only typed signals taken from four analyst reports and risk metrics computed from prices. In the signals, strength and confidence run from 0 to 1. In the metrics, returns, drawdown and annualized volatility are fractions, and misses counts data requests that returned nothing.
+
+Criteria:
+- BUY: strong positive signals across sources, at an acceptable risk
+- SELL: strong negative signals, or risk that calls for an exit
+- HOLD: conflicting or weak signals
+
+Give the probability that each action is the right one. The three probabilities must sum to 1.
+
+SIGNALS:
+{signals}
+
+RISK METRICS:
+{risk}

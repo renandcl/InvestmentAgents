@@ -1,0 +1,43 @@
+"""The LLM decision provider: evidence and risk to a decision (spec 009 DL-011)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from runtime.decision.contracts import (
+    Action,
+    Decision,
+    Evidence,
+    Probabilities,
+    RiskMetrics,
+)
+from runtime.decision.structured import structured
+
+if TYPE_CHECKING:
+    from runtime.execution.lifecycle import RunRuntime
+
+PROMPT = (Path(__file__).parent / "decision_prompt.txt").read_text(encoding="utf-8")
+
+
+async def decide(
+    runtime: RunRuntime, evidence: Evidence, risk: RiskMetrics
+) -> Decision | None:
+    """Take the most probable action, or None when the reply fails its schema twice."""
+    prompt = PROMPT.format(
+        signals=evidence.model_dump_json(indent=2), risk=risk.model_dump_json(indent=2)
+    )
+    probabilities = await structured(
+        runtime, "decision_provider", Probabilities, prompt
+    )
+    if probabilities is None:
+        return None
+    shares = probabilities.model_dump()
+    confidence = max(shares.values())
+    top = [action for action, share in shares.items() if share == confidence]
+    return Decision(
+        action=top[0] if len(top) == 1 else Action.HOLD,
+        probabilities=probabilities,
+        confidence=confidence,
+        provider=f"llm:{runtime.config.model_for('INVESTMENT_MANAGER').model_id}",
+    )

@@ -88,13 +88,11 @@ tags, and the statistics of the analysis.
   (trailing 20- and 60-day volatility, 5- and 20-day return, 60-day drawdown) and
   the run's logged misses (refused or empty requests; a request served over a shortened
   window does not count). The volatility limit applies to the 20-day value.
-- DL-011: A `DecisionProvider` maps evidence and risk metrics to a `Decision`: action
+- DL-011: A decision provider maps evidence and risk metrics to a `Decision`: action
   `BUY`, `HOLD` or `SELL`, a probability per action and the provider identity. The `A2`
   provider is the investment manager group's model, whose reply is the same kind of tool
-  call.
-  Its confidence is either the stated top probability or, with `confidence_samples` k
-  greater than 1, the share of k replies at temperature 1 and seeds `seed..seed+k-1`
-  that agree with the most frequent action. A pilot fixes k before the confirmatory runs.
+  call and gives the three probabilities; the action is the most probable one, and a tie
+  is `HOLD`. Its confidence is the stated top probability.
 - DL-012: A pure `PolicyEngine` maps decision, risk metrics, calibration map and limits
   to the outcome: `REJECTED` on a volatility limit, on more misses than the cap, or on
   a reply that fails the schema twice; `ABSTAIN` when calibrated confidence is below
@@ -163,7 +161,7 @@ Deferred: no decision model is trained now. DL-013 and DL-014 are not implemente
 
 - Confidence: gpt-oss reasons before answering, so the answer token's probability is
   about 1.0 and logprobs cannot serve as confidence (probe of 2026-12-14). Stated
-  probabilities are cheap but unproven; agreement across k seeds costs k decision calls.
+  probabilities are cheap but unproven.
 - Determinism: on Bedrock, temperature 0 repeated the same answer on one tier, but a
   different tier or the `logprobs` flag changed it. Each comparison pins one tier.
 - `A1S` differs from `A1` in more than order: the coordinator and the investment
