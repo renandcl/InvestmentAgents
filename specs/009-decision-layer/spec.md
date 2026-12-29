@@ -109,23 +109,26 @@ tags, and the statistics of the analysis.
   tau_low; otherwise the action. Until a calibration exists the map is the identity and
   tau_low is 0. The run commits `evidence`, `risk`, `decision` and `outcome`; its limits
   are in its configuration.
+  The analysis also reports `A2` and `A3` with tau_low at 0.50 on the top probability:
+  an authorized decision below it counts as `ABSTAIN`. The value was fixed on 2026-12-29,
+  before any `A2` or `A3` return was compared, and no run is repeated for it.
 
-### Decision models (A3)
+### Decision model (A3)
 
-Deferred: no decision model is trained now. DL-013 and DL-014 are not implemented.
+No decision model is trained: `A3` asks a ready-made one through Strands decision models.
 
 - DL-013: `A3` replays: it creates one run per committed `A2` run, reads that run's
-  `evidence` and `risk`, records their hash and source run ID in provenance, and calls
-  only the provider and the policy engine. No analyst runs again.
-- DL-014: The primary provider is a multinomial logistic model in numpy over evidence
-  and risk features. Fitting takes a cutoff date and refuses any label whose exit is not
-  before it, through the spec 010 outcome function. The fitted model, its training row
-  count and its hash are committed as an artifact.
-- DL-015: The optional provider posts to Jev's `/v1/systemone` with model `jev-1.14.0`
-  and locally defined questions (action choice, conviction, risk score). The state is
-  rendered from evidence and risk metrics only. Replies are cached by the SHA-256 of
-  model, state and questions; the run records the cache entry hash. The key comes from
-  the environment; `strands-decider` is not a dependency.
+  `evidence` and `risk`, and calls only the decision model and the policy engine, with
+  `A2`'s limits. No analyst runs again. The run commits the same four results as `A2`
+  and the source run ID. Another model version is another output root.
+- DL-014: The state is the evidence and risk metrics alone, without ticker or date. The
+  one question carries the criteria of `A2`'s decision prompt and the choices `BUY`,
+  `HOLD` and `SELL`. The model must choose; the policy alone abstains. The action is
+  the most probable one and a tie is `HOLD`, as in `A2`. The model named in the reply
+  is the provider, and the call is a `usage` event.
+- DL-015: The model is TypeSafe's hosted `jev-1.14.0`, whose key comes from
+  `TYPESAFE_API_KEY`. Strands Decider was tried and rejected: it took over 30 seconds
+  per answer on the study's computer.
 
 ### Single-agent control (A0)
 
@@ -158,10 +161,10 @@ Deferred: no decision model is trained now. DL-013 and DL-014 are not implemente
 - A7: A two-round debate from `HarnessConfig` synthesizes after two rounds.
 - A8: Evidence with an action field is rejected by the schema.
 - A9: The policy engine returns `REJECTED`, `ABSTAIN` and the action on three fixtures.
-- A10: An `A3` replay of an offline `A2` run makes no analyst call and records the
-  evidence hash.
-- A11: Fitting refuses a row whose exit date is on or after the cutoff.
-- A12: A cached Jev state makes no HTTP call.
+- A10: An `A3` replay of an offline `A2` run makes no analyst call, records the source
+  run ID and commits the outcome.
+- A11: A decision model's most probable choice is the action, and a tie is `HOLD`.
+- A12: The request to a decision model holds no ticker or date.
 - A13: An offline `A0` run calls one agent whose tools equal the union of the
   analysts' tools and commits both report keys. An `A0` `REFLECT` chain reflects once,
   as `single_agent`. `A0` is refused on an `A1` root, and a root claimed before
@@ -178,7 +181,9 @@ Deferred: no decision model is trained now. DL-013 and DL-014 are not implemente
   manager lose their tools. Its contrast with `A1` is reported, not assumed zero.
 - Extraction adds one call per run and can itself misread a report; its usage is
   counted and its output is committed for audit.
-- Calibration data: the study has 266 correlated ticker-weeks; fitting, validation and
-  test splits leave few rows for three classes.
-- Jev publishes no training cutoff and `jev-latest` was released on 2026-10-22, inside
-  the study window. Its results are exploratory.
+- Calibration: the vendor measured it on general tasks, not on stock decisions. The
+  study measures it on its own weeks.
+- Jev was released inside or after the study window. The state holds no ticker, date or
+  report, which limits what it can recall, but its risk flags are free text and some hint
+  at the company. Its weights are closed, so its results cannot be reproduced if the
+  vendor retires the version. Results are exploratory.
