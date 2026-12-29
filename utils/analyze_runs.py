@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from agents.hooks.outcome import OutcomeLabel, classify_report
+from agents.hooks.outcome import OutcomeLabel, RunOutcome, classify_report
 from runtime.core.context import Configuration
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +32,10 @@ SPAN_SQL = """select trace_id, span_id, parent_span_id, name, status,
 
 def decision(text: str) -> str:
     """The stated label, or why there is none."""
-    outcome = classify_report(text)
+    return named(classify_report(text))
+
+
+def named(outcome: RunOutcome) -> str:
     if outcome.label == OutcomeLabel.FAILURE:
         return outcome.cause.upper()
     return "REJECT" if outcome.label == OutcomeLabel.REJECTED else outcome.label.value
@@ -53,7 +56,12 @@ def load_runs(output_root: Path) -> list[dict[str, Any]]:
         state = dict(con.execute("select key, value from state"))
         con.close()
         ident = json.loads(identity)
-        single_agent = json.loads(config).get("configuration") == Configuration.A0
+        configuration = json.loads(config).get("configuration", Configuration.A1)
+        if "outcome" in state:
+            typed = json.loads(state["outcome"])
+            label = named(RunOutcome(OutcomeLabel(typed["label"]), typed["cause"]))
+        else:
+            label = decision(state.get("investment_manager_report") or "")
         path = db.parent / "misses.json"
         misses = json.loads(path.read_text())["misses"] if path.exists() else []
         runs.append(
@@ -65,9 +73,11 @@ def load_runs(output_root: Path) -> list[dict[str, Any]]:
                 "started": started,
                 "finished": finished,
                 "error": json.loads(error) if error else None,
-                "decision": decision(state.get("investment_manager_report") or ""),
+                "decision": label,
                 "trader": (
-                    None if single_agent else decision(state.get("trader_report") or "")
+                    decision(state.get("trader_report") or "")
+                    if configuration == Configuration.A1
+                    else None
                 ),
                 "misses": sorted({f"{m['tool']}:{m['reason']}" for m in misses}),
             }

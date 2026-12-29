@@ -12,6 +12,24 @@ CALLS = {"AAPL": ("BUY", "HOLD", "BUY"), "MSFT": ("HOLD", "HOLD", "HOLD")}
 CLOSES = (110.0, 90.0, 105.0)
 
 
+def write_run(folder, ticker, date, configuration, state):
+    folder.mkdir(parents=True)
+    with closing(sqlite3.connect(folder / "run.sqlite3")) as db, db:
+        db.execute(
+            "CREATE TABLE run (identity, config, status, started_at,"
+            " finished_at, primary_error)"
+        )
+        db.execute(
+            "INSERT INTO run VALUES (?, ?, 'SUCCEEDED', '', '', NULL)",
+            (
+                json.dumps({"ticker": ticker, "current_date": date}),
+                json.dumps({"configuration": configuration}),
+            ),
+        )
+        db.execute("CREATE TABLE state (key, value)")
+        db.executemany("INSERT INTO state VALUES (?, ?)", state.items())
+
+
 class AnalyzeRunsTests(unittest.TestCase):
     def test_a_label_is_read_on_or_below_its_heading(self):
         analysis = "Weekly prices and filings. " * 40
@@ -49,25 +67,8 @@ class AnalyzeRunsTests(unittest.TestCase):
             scoring = []
             for ticker, calls in CALLS.items():
                 for date, call, close in zip(DATES, calls, CLOSES):
-                    run = root / ticker / date
-                    run.mkdir(parents=True)
-                    with closing(sqlite3.connect(run / "run.sqlite3")) as db, db:
-                        db.execute(
-                            "CREATE TABLE run (identity, config, status, started_at,"
-                            " finished_at, primary_error)"
-                        )
-                        db.execute(
-                            "INSERT INTO run VALUES (?, ?, 'SUCCEEDED', '', '', NULL)",
-                            (
-                                json.dumps({"ticker": ticker, "current_date": date}),
-                                json.dumps({"configuration": "A0"}),
-                            ),
-                        )
-                        db.execute("CREATE TABLE state (key, value)")
-                        db.execute(
-                            "INSERT INTO state VALUES ('investment_manager_report', ?)",
-                            [f"Decision: {call}"],
-                        )
+                    state = {"investment_manager_report": f"Decision: {call}"}
+                    write_run(root / ticker / date, ticker, date, "A0", state)
                     scoring.append(
                         {
                             "ticker": ticker,
@@ -85,6 +86,18 @@ class AnalyzeRunsTests(unittest.TestCase):
         self.assertIsNotNone(result["pooled"]["harness_long_short"]["sharpe"])
         flat = result["per_ticker"]["harness_long_short"]["MSFT"]
         self.assertIsNone(flat["sharpe"])
+
+    def test_an_a2_run_is_read_from_its_committed_outcome(self):
+        with TemporaryDirectory() as temporary:
+            for date, label in zip(DATES, ("SELL", "REJECTED", "ABSTAIN")):
+                outcome = json.dumps({"label": label, "cause": "authorized"})
+                folder = Path(temporary) / "AAPL" / date
+                write_run(folder, "AAPL", date, "A2", {"outcome": outcome})
+            runs = load_runs(Path(temporary))
+        self.assertEqual(
+            [(run["decision"], run["trader"]) for run in runs],
+            [("SELL", None), ("REJECT", None), ("ABSTAIN", None)],
+        )
 
     def test_flat_and_one_week_batches_are_scored(self):
         for label, dates in (("HOLD", DATES), ("BUY", DATES[:1])):
