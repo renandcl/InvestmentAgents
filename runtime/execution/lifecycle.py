@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -170,7 +171,8 @@ class RunRuntime:
             if not snapshot.values.get(required_report_key):
                 raise ContractError("Required root report is absent")
             if report := snapshot.values.get("investment_manager_report"):
-                self.store.commit_outcome(classify_report(report))
+                outcome = asdict(classify_report(report))
+                self.store.commit_results({"outcome": outcome})
                 snapshot = self.store.read_snapshot()
             artifacts = export_final(self.context, snapshot)
             artifacts.extend(snapshot_artifacts(self, snapshot.sequence))
