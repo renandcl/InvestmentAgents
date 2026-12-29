@@ -94,6 +94,10 @@ tags, and the statistics of the analysis.
   (trailing 20- and 60-day volatility, 5- and 20-day return, 60-day drawdown) and
   the run's logged misses (refused or empty requests; a request served over a shortened
   or partly captured window does not count). The volatility limit applies to the 20-day value.
+  Both limits are 90th percentiles, fixed before the confirmatory runs:
+  `--max-volatility 0.68` (0.6785 rounded up; the seven study-2 tickers pooled, all
+  daily bars before 2026-02-27) and `--max-misses 1` (the 266 memory-off A1 runs, so
+  it comes from the study weeks; no returns or decisions were used).
 - DL-011: A decision provider maps evidence and risk metrics to a `Decision`: action
   `BUY`, `HOLD` or `SELL`, a probability per action and the provider identity. The `A2`
   provider is the investment manager group's model, whose reply is the same kind of tool
