@@ -101,7 +101,8 @@ tags, and the statistics of the analysis.
   to the outcome: `REJECTED` on a volatility limit, on more misses than the cap, or on
   a reply that fails the schema twice; `ABSTAIN` when calibrated confidence is below
   tau_low; otherwise the action. Until a calibration exists the map is the identity and
-  tau_low is 0. The run commits `evidence`, `risk`, `decision` and `outcome` with the
+  tau_low is 0. A run without all four analyst reports fails and the chain retries the
+  date. The run commits `evidence`, `risk`, `decision` and `outcome` with the
   hash of the policy parameters.
 
 ### Decision models (A3)
