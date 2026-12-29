@@ -45,16 +45,6 @@ def _ms(stamp: str) -> float:
     return datetime.fromisoformat(stamp).timestamp() * 1000
 
 
-def followed_tool(state: dict[str, str]) -> bool | None:
-    """Whether an A3T run kept its tool's last action; None when it never asked."""
-    consultations = json.loads(state.get("consultations", "[]"))
-    if not consultations:
-        return None
-    decided = json.loads(state["decision"])
-    action = decided and decided["action"]
-    return action == consultations[-1]["answer"]["action"]
-
-
 def load_runs(output_root: Path, tau_low: float = 0.0) -> list[dict[str, Any]]:
     runs = []
     for db in sorted(output_root.glob("*/*/run.sqlite3")):
@@ -104,6 +94,16 @@ def load_runs(output_root: Path, tau_low: float = 0.0) -> list[dict[str, Any]]:
             }
         )
     return runs
+
+
+def followed_tool(state: dict[str, str]) -> bool | None:
+    """Whether an A3T run kept its tool's last action; None when it never asked."""
+    consultations = json.loads(state.get("consultations", "[]"))
+    if not consultations:
+        return None
+    decided = json.loads(state["decision"])
+    action = decided and decided["action"]
+    return action == consultations[-1]["answer"]["action"]
 
 
 def attach_usage(runs: list[dict[str, Any]], mlflow_db: Path) -> None:
