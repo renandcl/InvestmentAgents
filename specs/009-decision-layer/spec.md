@@ -21,6 +21,7 @@ study:
 | `A1S` | A1^S | A1's agents in a fixed Python order | Free text |
 | `A2` | A2 | An orchestrator agent calls four analysts; then decision, policy | Schema-constrained LLM |
 | `A3` | A3 | A2's committed evidence, replayed | Decision model |
+| `A3T` | Not yet (exploratory) | A2's committed evidence, replayed | Agent with the decision model as a tool |
 
 `A1S` is the fixed-order base that the revising configurations start from. Out of
 scope: the revision process itself, escalation to a debate or a person, failure-mode
@@ -136,6 +137,18 @@ No decision model is trained: `A3` asks a ready-made one through Strands decisio
   `TYPESAFE_API_KEY`. Strands Decider was tried and rejected: it took over 30 seconds
   per answer on the study's computer.
 
+### Decision model as an agent's tool (A3T, exploratory)
+
+- DL-022: `A3T` is `A3` with an agent as decision maker, on the investment manager
+  group's model. It receives the state and criteria of `A2`'s decision call and returns
+  the same three probabilities; the action rule, policy and limits do not change.
+- DL-023: Its one tool asks the decision model. The agent writes the question; code adds
+  the state and the choices of DL-014. The prompt says the tool exists and does not
+  require it, so a run without a call is valid. The agent has at most six model turns.
+- DL-024: Each question and its probabilities are saved. The analysis reports, against
+  `A3` on the same cases: the share of runs that call the tool, the share of those whose
+  action is the tool's last most probable one, and cost, invalid outputs and decisions.
+
 ### Single-agent control (A0)
 
 - DL-016: `A0` runs one agent, `single_agent`, on the investment manager group's
@@ -194,6 +207,8 @@ No decision model is trained: `A3` asks a ready-made one through Strands decisio
 - A14: On a fixture, changing a test week's return changes neither the fitted map nor
   tau_low.
 - A15: A drawdown above its limit is `REJECTED`.
+- A16: Offline `A3T` runs that call the tool once and never both commit an outcome, and
+  the saved questions match the calls.
 
 ## Tradeoffs and risks
 
