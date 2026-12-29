@@ -8,6 +8,7 @@ uv run python -m utils.fit_decision_model --source-root data/runs/a2 --dataset-i
 from __future__ import annotations
 
 import argparse
+from datetime import date
 from pathlib import Path
 
 from runtime.core.context import REPO_ROOT
@@ -39,13 +40,22 @@ def fit_batch(
     return fit(rows, actions, cutoff=cutoff, penalty=penalty, labels=labels)
 
 
+def iso_date(value: str) -> str:
+    """Dates are compared as text, so 20260619 becomes 2026-06-19."""
+    return date.fromisoformat(value).isoformat()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-root", type=Path, required=True)
     parser.add_argument("--dataset-id", required=True)
     parser.add_argument("--dataset-hash", required=True)
-    parser.add_argument("--through", required=True, help="Last decision date to fit.")
-    parser.add_argument("--cutoff", required=True, help="Every exit precedes it.")
+    parser.add_argument(
+        "--through", type=iso_date, required=True, help="Last decision date to fit."
+    )
+    parser.add_argument(
+        "--cutoff", type=iso_date, required=True, help="Every exit precedes it."
+    )
     parser.add_argument("--epsilon", type=float, required=True)
     parser.add_argument("--cost", type=float, required=True)
     parser.add_argument("--excess", action="store_true", help="Label excess returns.")
@@ -62,7 +72,8 @@ def main() -> None:
         penalty=args.penalty,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(model.model_dump_json(indent=2), encoding="utf-8")
+    with args.output.open("x", encoding="utf-8") as stream:
+        stream.write(model.model_dump_json(indent=2))
     print(f"{args.output}: {model.rows} rows, sha256 {model.sha256}")
 
 
